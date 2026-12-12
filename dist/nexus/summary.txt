@@ -1,0 +1,1 @@
+Less Shroud: thin its fog with a slider, hide the Shroud Roots' clouds, stop the Shroud timer and fast travel out of the Shroud. F7 turns it on or off, Alt+F7 opens the menu.

@@ -1,0 +1,26 @@
+# build output
+build/
+bin/
+bin-dev/
+*.obj
+*.pdb
+*.exp
+*.lib
+*.ilk
+__pycache__/
+tools/replay/build/
+
+# release archives are attached to GitHub releases / Nexus, not committed
+dist/*.zip
+
+# raw captures and art sources; the listing images are dist/nexus/images/*.jpg
+assets/
+art/
+
+# local research and working notes (game data, disassembly, audio work)
+NOTES.md
+tools/easter-song/
+tools/build-song.py
+tools/loca_tables.pkl
+tools/fogres_1104.asm
+tools/swaptest/*.exe

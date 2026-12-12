@@ -1,0 +1,980 @@
+// The Deshrouded menu and hotkeys. Included inside main.cpp's namespace, after the settings and Peek.
+//
+// Radiance's menu (the same code, its rows changed): a panel at the left of the screen, drawn with the game's own UI
+// calls inside the in-game UI pass. It is used with the mouse: click a switch, drag Shroud fog, click Close (or press
+// Esc). A controller moves through it with the D-pad. Every change is applied at once and written to deshrouded.ini.
+//
+// The mouse and Esc: while the panel is open, a window procedure in front of the game's takes the raw mouse (so the
+// camera gets none of it) and moves the panel's own cursor with it; the mouse buttons and Esc are kept from the game
+// (a click is no attack, Esc closes the panel and does not open the game's menu). The game stays on its play screen
+// and the keyboard still moves the character. (Auto Loot's way, an empty HUD screen, turns the camera to face the
+// character and lets the mouse orbit it in the 2026-11-04 build.)
+//
+// Found by signature (the same ones Auto Loot, the map mod and Embervale Teleport use); the UI bundle's fields (text
+// style, the game's words) and the play screen's number by name through the game's reflection tables (reflect.h). If any
+// of it is missing, the menu stays off and the on/off key still works.
+namespace menu {
+
+namespace inp = greeneye::input;
+namespace text = deshrouded::text;
+
+struct Text {
+    const char* bytes;
+    size_t length;
+    uint64_t hash;
+};
+inline Text MakeText(const char* s) {
+    Text t{s, strlen(s), 0xcbf29ce484222325ull};
+    for (size_t i = 0; i < t.length; ++i) t.hash = (t.hash ^ uint8_t(s[i])) * 0x100000001b3ull;
+    return t;
+}
+
+using BeginFn = void (*)(void*, uint64_t);
+using EndFn = void (*)(void*);
+using SizeFn = void (*)(void*, uint64_t);
+using LayerFn = void* (*)(void*, const Text*, uint8_t, uint32_t, int32_t, uint32_t);
+using NamedFn = void* (*)(void*, const Text*);
+using OpaqueFn = void* (*)(void*);
+using LabelFn = void (*)(uint8_t*, const Text*, const uint8_t*, uint8_t);
+using DrawFn = void (*)(void*, const float*, const uint32_t*, const uint64_t*);
+using LocaFn = Text* (*)(Text*, uint32_t);
+using PlayFn = void (*)(void*);
+
+BeginFn begin{};
+EndFn end{}, endLayer{}, endLabel{};
+SizeFn setSize{};
+LayerFn beginLayer{};
+NamedFn named{};
+OpaqueFn opaque{};
+LabelFn beginLabel{};
+LabelFn nextLabel{};                    // the game's label call, past the hook below
+std::atomic<uint8_t*> hudBundle{nullptr}; // the UI bundle, set each frame (Frame)
+
+// The game's label call: the Shroud timer under the compass labels its time (12:00) in the HUD style compassFogTimer.
+// With the timer kept full that label says "∞" instead; every other label goes through untouched.
+void LabelHook(uint8_t* label, const Text* words, const uint8_t* style, uint8_t flags) {
+    static const Text kInfinity = MakeText("\xE2\x88\x9E");
+    const Text* shown = words;
+    {
+        greeneye::Lease lease; // (an older generation after a hot reload only calls on)
+        uint8_t* bundle = hudBundle.load(std::memory_order_relaxed);
+        if (lease && bundle && style == bundle + R.styleFogTimer && g_showInfinity.load(std::memory_order_relaxed) && !g_off.load(std::memory_order_relaxed))
+            shown = &kInfinity;
+    }
+    nextLabel(label, shown, style, flags);
+}
+DrawFn drawImage{};
+LocaFn loca{};
+PlayFn nextPlay{};
+void** root = nullptr; // the UI root (G); its + kBundle is the UI bundle (keen::FbUiBundle)
+size_t kBundle = 0;    // from the layout table
+bool ready = false;                       // the panel can be drawn and can have the mouse
+std::atomic<bool> faulted{false};         // a fault while drawing: the panel stays closed
+int64_t styleAt = -1, legendaryAt = -1;   // fields of the bundle, by name
+int64_t gameTextAt[text::IdCount];        // the game's own word for an id (a loca key in the bundle), or -1
+int screenPlaying = -1; // keen::HudScreenType InGame, by name
+
+// The UI root's client (as the mods' ui::Client): *(**(G + 0xd0) + 0x38), null outside a world (layout table values).
+uint8_t* UiClient() {
+    uint8_t* client = nullptr;
+    if (root && *root) {
+        uint8_t** ui = nullptr;
+        uint8_t* inner = nullptr;
+        if (Peek(*root, R.rootOwner, ui) && ui && Peek(ui, 0, inner) && inner) Peek(inner, R.ownerClient, client);
+    }
+    return client;
+}
+// The HUD screen shown (keen::HudScreenType), -1 when unreadable. The byte's place in the UI client is the one Auto
+// Loot and Quick Deposit read. It only decides when the panel may open and when it closes by itself; a value that
+// makes no sense is taken as "playing".
+size_t kUiScreen = 0; // read from the game's code by the layout table (the pair Find reads)
+int Screen() {
+    uint8_t* client = UiClient();
+    uint8_t screen = 0;
+    return client && kUiScreen && Peek(client, kUiScreen, screen) ? screen : -1;
+}
+// The world map is shown and the HD map add-on (The Worst Map Mod's hdworld.pak, which draws no Shroud while Deshrouded
+// is on) is installed: there F7 shows the map with or without the Shroud. Looked for beside this mod's folder (the
+// map mod's folder next to it, also under Kiln) and in the game's greeneye folder, every 10 s.
+bool HdMapPresent() {
+    static bool found = false;
+    static ULONGLONG nextLook = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now < nextLook) return found;
+    nextLook = now + 10000;
+    std::wstring dir = g_ini.substr(0, g_ini.rfind(L'\\'));                 // ...\greeneye\deshrouded
+    dir = dir.substr(0, dir.rfind(L'\\') + 1);                               // ...\greeneye\.
+    bool any = !dir.empty() && GetFileAttributesW((dir + L"unlock-map-markers\\hdworld.pak").c_str()) != INVALID_FILE_ATTRIBUTES;
+    wchar_t exe[MAX_PATH]{};
+    if (!any && GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
+        std::wstring game(exe);
+        game = game.substr(0, game.rfind(L'\\') + 1);
+        any = GetFileAttributesW((game + L"greeneye\\unlock-map-markers\\hdworld.pak").c_str()) != INVALID_FILE_ATTRIBUTES;
+    }
+    if (any != found) Log("HD map add-on %s: F7 %s on the world map", any ? "found" : "not found", any ? "works" : "doesn't act");
+    found = any;
+    return found;
+}
+bool OnHdMap() { return R.screenMap > 0 && Screen() == R.screenMap && HdMapPresent(); }
+
+bool Playing() {
+    const int shown = Screen();
+    return shown == screenPlaying || shown <= 0 || shown > 64 || screenPlaying <= 0;
+}
+
+// One of the game's own text fields is being typed in (the chat, a name): its text editor sets a byte of the UI owner,
+// *(G + 0xd0), while it has the keyboard (the byte the map mod reads, PlayKeysFree; 0x2fe70 up to 11-04, 0x303c8 since
+// 12-01, read from the game's code by the layout table; 0 when not found: then only a mod's box counts). Or a mod's
+// text box has the keyboard (inp::SomeoneTyping). The hotkeys are off meanwhile: F7 typed in the chat is no toggle.
+size_t kTextInputFlag = 0;
+bool GameTextInput() {
+    void* owner = nullptr;
+    void* vtable = nullptr;
+    uint8_t flag = 0;
+    return kTextInputFlag && root && *root && Peek(*root, R.rootOwner, owner) && owner && Peek(owner, 0, vtable) && vtable &&
+           Peek(owner, kTextInputFlag, flag) && flag;
+}
+bool Typing() { return GameTextInput() || inp::SomeoneTyping(); }
+
+// ---- keys ------------------------------------------------------------------------------------------------------
+// The owner's rule (2026-11-29): a key of the mod acts only where it belongs, and is kept from the game only where it
+// acts. ToggleDeshrouded acts while playing (the panel open or not), OpenMenu while playing with the menu available, the
+// Menu* keys in the panel; none while something is typed. Frame says where the keys act, the pad filter and the window
+// procedure (other threads) keep a key from the game only then: LB + D-pad Left is the game's in the backpack, on the
+// map, in crafting and the pause menu.
+struct Keys {
+    inp::Binding toggle, open, up, down, left, right, close;
+} keys;
+inp::SharedBinding openPad, togglePad;
+inp::SharedBinding panelKeys[5];          // the Menu* bindings, for the window procedure
+std::atomic<ULONGLONG> padPanelUntil{0};  // the panel has the pad: the game sees it idle
+std::atomic<ULONGLONG> toggleKeysUntil{0}; // ToggleDeshrouded acts (playing, nothing typed)
+std::atomic<ULONGLONG> openKeysUntil{0};   // OpenMenu acts (that, and the menu can be drawn)
+std::atomic<ULONGLONG> panelKeysUntil{0};  // the Menu* keys act (the panel is open, nothing typed)
+
+// Alt+F7, as Radiance's Alt+F8: Alt is not the game's, so F7 is the on/off key and Alt+F7 only the menu. LB + D-pad
+// Right on a controller (Radiance has LB + Left).
+constexpr char kOpenMenuDefault[] = "Alt+F7, Pad:LB+Right";
+
+void LoadKeys() {
+    if (g_ini.empty()) return;
+    char ini[MAX_PATH * 3]{};
+    WideCharToMultiByte(CP_ACP, 0, g_ini.c_str(), -1, ini, sizeof(ini), nullptr, nullptr);
+    static void (*const log)(const char*) = [](const char* line) { Log("%s", line); };
+    keys.toggle = inp::ReadIniBinding(ini, "Keys", "ToggleDeshrouded", "F7, NoPad", log);
+    keys.open = inp::ReadIniBinding(ini, "Keys", "OpenMenu", kOpenMenuDefault, log);
+    keys.up = inp::ReadIniBinding(ini, "Keys", "MenuUp", "NoKeys, Pad:Up", log);
+    keys.down = inp::ReadIniBinding(ini, "Keys", "MenuDown", "NoKeys, Pad:Down", log);
+    keys.left = inp::ReadIniBinding(ini, "Keys", "MenuLeft", "NoKeys, Pad:Left", log);
+    keys.right = inp::ReadIniBinding(ini, "Keys", "MenuRight", "NoKeys, Pad:Right", log);
+    keys.close = inp::ReadIniBinding(ini, "Keys", "MenuClose", "NoKeys, Pad:B", log); // (Esc always closes too)
+    openPad.Set(keys.open);
+    togglePad.Set(keys.toggle);
+    const inp::Binding* panel[] = {&keys.up, &keys.down, &keys.left, &keys.right, &keys.close};
+    for (int i = 0; i < 5; ++i) panelKeys[i].Set(*panel[i]);
+}
+
+// What the game reads from a pad: nothing while the panel has it; else a chord's own buttons are kept from it while
+// the chord acts (playing, nothing typed), and only then.
+void PadFilter(XINPUT_GAMEPAD& pad, DWORD user) {
+    static inp::PadHide hide;
+    const ULONGLONG now = GetTickCount64();
+    if (now < padPanelUntil.load()) {
+        pad.wButtons = hide.Apply(pad.wButtons, user, 0xFFFF);
+        pad.bLeftTrigger = pad.bRightTrigger = 0;
+        pad.sThumbLX = pad.sThumbLY = pad.sThumbRX = pad.sThumbRY = 0;
+        return;
+    }
+    const inp::PadState state{pad.wButtons, pad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD,
+                              pad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD};
+    uint16_t mask = 0;
+    if (now < openKeysUntil.load()) mask |= inp::PadHideMask(openPad.Get(), state);
+    if (now < toggleKeysUntil.load()) mask |= inp::PadHideMask(togglePad.Get(), state);
+    pad.wButtons = hide.Apply(pad.wButtons, user, mask); // (a button already kept stays kept until it is let go)
+}
+
+// How a key chord matches what is held. The game holds Shift to sprint and Ctrl to dodge, so a chord still matches
+// with those held besides it (F8 while sprinting is F8); the game does not use Alt, so a chord without Alt does not
+// match with Alt held. The score is the number of modifiers the chord names (-1: no match): when chords of two actions
+// match one press, the one naming more of what is held wins (Alt+F7 opens the menu and does not toggle).
+int ChordScore(const inp::KeyChord& c, bool shift, bool ctrl, bool alt) {
+    if (c.Empty() || (c.shift && !shift) || (c.ctrl && !ctrl) || c.alt != alt) return -1;
+    return int(c.shift) + int(c.ctrl) + int(c.alt);
+}
+int Mods() { return (inp::KeyDown(VK_SHIFT) ? 1 : 0) | (inp::KeyDown(VK_CONTROL) ? 2 : 0) | (inp::KeyDown(VK_MENU) ? 4 : 0); }
+int ChordScore(const inp::KeyChord& c, int mods) { return ChordScore(c, (mods & 1) != 0, (mods & 2) != 0, (mods & 4) != 0); }
+// A key chord of b held now, by the rule above.
+bool KeysHeldLoose(const inp::Binding& b) {
+    const int mods = Mods();
+    for (int i = 0; i < b.keyCount; ++i) {
+        const inp::KeyChord& c = b.keys[i];
+        if ((!c.vk || inp::KeyDown(c.vk)) && (c.vk ? ChordScore(c, mods) >= 0 : (mods == ((c.shift ? 1 : 0) | (c.ctrl ? 2 : 0) | (c.alt ? 4 : 0)))))
+            return true;
+    }
+    return false;
+}
+
+// Key presses for the hotkeys, read once a frame. A chord fires when its key goes down with its modifiers held, never
+// when a modifier changes under a held key: Shift+F8, then Shift let go with F8 still down, is one press, not a menu
+// and a toggle. (A chord of modifiers alone fires when they come to be held exactly.)
+struct KeyPresses {
+    bool was[256]{}, now[256]{};
+    int mods = 0, modsWas = 0;
+    void Update(const inp::Binding* const* list, int count, bool focused) {
+        memcpy(was, now, sizeof(now));
+        modsWas = mods;
+        memset(now, 0, sizeof(now));
+        mods = focused ? Mods() : 0;
+        if (!focused) return;
+        for (int a = 0; a < count; ++a)
+            for (int i = 0; i < list[a]->keyCount; ++i)
+                if (const int vk = list[a]->keys[i].vk) now[vk] = inp::KeyDown(vk);
+    }
+    // The action of list pressed this frame (its index), or -1.
+    int Pressed(const inp::Binding* const* list, int count) const {
+        int best = -1, bestScore = -1;
+        for (int a = 0; a < count; ++a)
+            for (int i = 0; i < list[a]->keyCount; ++i) {
+                const inp::KeyChord& c = list[a]->keys[i];
+                int score = -1;
+                if (c.vk) {
+                    if (now[c.vk] && !was[c.vk]) score = ChordScore(c, mods);
+                } else if (mods != modsWas && mods == ((c.shift ? 1 : 0) | (c.ctrl ? 2 : 0) | (c.alt ? 4 : 0))) {
+                    score = ChordScore(c, mods);
+                }
+                if (score > bestScore) best = a, bestScore = score;
+            }
+        return best;
+    }
+} presses;
+
+// The window procedure's question: a Menu* key rebound to the keyboard (MenuUp=W) going down now, in the panel. Its
+// press is the panel's, not the game's (W would walk the character too).
+bool PanelKeyGoingDown(int vk) {
+    if (vk <= 0 || vk > 255 || GetTickCount64() >= panelKeysUntil.load()) return false;
+    const int mods = Mods();
+    for (inp::SharedBinding& shared : panelKeys) {
+        const inp::Binding b = shared.Get();
+        for (int i = 0; i < b.keyCount; ++i)
+            if (b.keys[i].vk == vk && ChordScore(b.keys[i], mods) >= 0) return true;
+    }
+    return false;
+}
+
+// A press, repeating while held (for moving through the rows and changing a value).
+struct Repeat {
+    bool was = false;
+    ULONGLONG at = 0;
+    bool Update(bool down, ULONGLONG now) {
+        bool fire = false;
+        if (down && !was) fire = true, at = now + 380;
+        else if (down && now >= at) fire = true, at = now + 90;
+        was = down;
+        return fire;
+    }
+};
+
+// ---- the mouse and Esc -----------------------------------------------------------------------------------------
+// While the panel is open a window procedure in front of the game's takes the mouse: raw mouse input (what turns the
+// camera) never reaches the game and moves the panel's own cursor instead, and the mouse buttons and the wheel are
+// dropped, so a click on the panel is no attack. Esc is taken too and closes the panel (it reaches the game as raw
+// input as well as key messages; a press taken here is held to its release, so the game never sees half of one). The
+// rest of the keyboard goes on to the game: the player can keep walking. Nothing of the game's is changed, so there
+// is nothing to put back but the window procedure.
+HWND filteredWindow = nullptr;
+WNDPROC previousWindowProc = nullptr;
+std::atomic<bool> capture{false};       // the panel is open: the mouse and Esc are ours
+std::atomic<bool> escapeHeld{false};    // an Esc press we took is still down
+std::atomic<bool> escapePressed{false}; // Esc went down while the panel was open
+std::atomic<ULONGLONG> escapeHeldSince{0};
+std::atomic<long> mouseDx{0}, mouseDy{0}; // raw movement since the last frame
+std::atomic<bool> mouseDown{false};       // the left button, from raw input
+// Mouse buttons that were down when the panel opened: the game saw them go down, so it gets their release (else it
+// would hold a bow drawn or a swing until the next click). Bits: left, right, middle, X1, X2; one set for raw input,
+// one for the window messages, as the game hears both.
+std::atomic<uint32_t> rawUpOwed{0}, messageUpOwed{0};
+
+// When the in-game UI pass last ran. If it stops (the game left play: a disconnect, the main menu) while the panel is
+// open, nothing would close the panel, so the window procedure lets everything through again after a second.
+std::atomic<ULONGLONG> lastFrame{0};
+
+std::atomic<int> rawMice{0}, absoluteMoves{0}; // (dev diagnostics)
+LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+    const bool panel = capture.load(std::memory_order_relaxed) && GetTickCount64() - lastFrame.load(std::memory_order_relaxed) < 1000;
+    if (panel || escapeHeld.load(std::memory_order_relaxed)) {
+        if (message == WM_INPUT) {
+            RAWINPUT input{};
+            UINT bytes = sizeof(input);
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &input, &bytes, sizeof(RAWINPUTHEADER)) != UINT(-1)) {
+                if (panel && input.header.dwType == RIM_TYPEMOUSE) {
+                    const RAWMOUSE& mouse = input.data.mouse;
+                    if (!(mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) mouseDx += mouse.lLastX, mouseDy += mouse.lLastY;
+                    else ++absoluteMoves;
+                    ++rawMice;
+                    if (mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) mouseDown = true;
+                    if (mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP) mouseDown = false;
+                    static constexpr USHORT kUp[] = {RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_UP,
+                                                     RI_MOUSE_BUTTON_4_UP, RI_MOUSE_BUTTON_5_UP};
+                    uint32_t give = 0;
+                    for (uint32_t i = 0; i < 5; ++i)
+                        if ((mouse.usButtonFlags & kUp[i]) && (rawUpOwed.load() & (1u << i))) give |= 1u << i;
+                    if (give) {
+                        rawUpOwed &= ~give;
+                        return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp); // a release the game is owed
+                    }
+                    return DefWindowProcW(hwnd, message, wp, lp); // (raw input must still be cleaned up)
+                }
+                // a Menu* key on the keyboard: its press is the panel's (the release goes on, so no key stays down)
+                if (panel && input.header.dwType == RIM_TYPEKEYBOARD && !(input.data.keyboard.Flags & RI_KEY_BREAK) &&
+                    input.data.keyboard.VKey != VK_ESCAPE && PanelKeyGoingDown(input.data.keyboard.VKey))
+                    return DefWindowProcW(hwnd, message, wp, lp);
+                if (input.header.dwType == RIM_TYPEKEYBOARD && input.data.keyboard.VKey == VK_ESCAPE) {
+                    const bool down = (input.data.keyboard.Flags & RI_KEY_BREAK) == 0;
+                    if (down && !panel) return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp); // a new press after closing
+                    if (down) escapePressed = true, escapeHeldSince = GetTickCount64();
+                    escapeHeld = down;
+                    return DefWindowProcW(hwnd, message, wp, lp);
+                }
+            }
+        }
+        if ((message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP) && wp == VK_ESCAPE) {
+            const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+            if (down && !panel) return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp);
+            if (down) escapePressed = true, escapeHeldSince = GetTickCount64();
+            escapeHeld = down;
+            return 0;
+        }
+    }
+    if (panel) {
+        if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && PanelKeyGoingDown(int(wp))) return 0;
+        uint32_t owed = 0;
+        if (message == WM_LBUTTONUP) owed = 1;
+        else if (message == WM_RBUTTONUP) owed = 2;
+        else if (message == WM_MBUTTONUP) owed = 4;
+        else if (message == WM_XBUTTONUP) owed = GET_XBUTTON_WPARAM(wp) == XBUTTON1 ? 8 : 16;
+        if (message == WM_LBUTTONUP) mouseDown = false;
+        if (owed && (messageUpOwed.load() & owed)) {
+            messageUpOwed &= ~owed;
+            return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp);
+        }
+        switch (message) {
+        case WM_LBUTTONDOWN: mouseDown = true; return 0;
+        case WM_LBUTTONUP: mouseDown = false; return 0;
+        case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_RBUTTONDBLCLK:
+        case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_MBUTTONDBLCLK:
+        case WM_XBUTTONDOWN: case WM_XBUTTONUP: case WM_XBUTTONDBLCLK:
+        case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL:
+            return 0;
+        }
+    }
+    return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp);
+}
+
+HWND GameWindow() {
+    struct Find {
+        DWORD pid;
+        HWND best;
+        LONG area;
+    } f{GetCurrentProcessId(), nullptr, 0};
+    EnumWindows(
+        [](HWND w, LPARAM p) -> BOOL {
+            auto* f = reinterpret_cast<Find*>(p);
+            DWORD pid = 0;
+            GetWindowThreadProcessId(w, &pid);
+            RECT r;
+            if (pid == f->pid && IsWindowVisible(w) && GetClientRect(w, &r) && (r.right - r.left) * (r.bottom - r.top) > f->area) {
+                f->area = (r.right - r.left) * (r.bottom - r.top);
+                f->best = w;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&f));
+    return f.best;
+}
+
+void RestoreWindowProc() {
+    if (filteredWindow && reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC)) == &PanelWindowProc)
+        SetWindowLongPtrW(filteredWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(previousWindowProc));
+    filteredWindow = nullptr;
+    escapeHeld = false;
+}
+
+// True when the mouse is the panel's.
+bool TakeMouse(bool take) {
+    if (take) {
+        if (capture.load()) return true;
+        HWND hwnd = GameWindow();
+        if (!hwnd) return false;
+        const auto previous = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
+        if (!previous) return false;
+        if (previous != &PanelWindowProc) {
+            previousWindowProc = previous;
+            SetLastError(0);
+            if (!SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&PanelWindowProc)) && GetLastError()) return false;
+        }
+        filteredWindow = hwnd;
+        mouseDx = 0, mouseDy = 0;
+        mouseDown = false;
+        uint32_t held = 0;
+        const int buttons[] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+        for (uint32_t i = 0; i < 5; ++i)
+            if (GetAsyncKeyState(buttons[i]) & 0x8000) held |= 1u << i;
+        rawUpOwed = held, messageUpOwed = held;
+        escapePressed = false;
+        capture = true;
+        return true;
+    }
+    capture = false;
+    if (!escapeHeld.load()) RestoreWindowProc(); // (else once the key is up: Frame)
+    return false;
+}
+
+// While the panel is open its window procedure must stay on top. Another mod can take it away: the map mod's minimap
+// hooks the window while Alt is held and, when Alt comes up (Alt+F7 opens this menu), puts the game's own back
+// without looking whether it is still on top, which drops ours with it (no mouse, no Esc). So when the game's own is
+// on top again, ours goes back above it. Never above another mod's procedure: that one may already lead to ours.
+void KeepMouse() {
+    if (!filteredWindow) return;
+    const auto current = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC));
+    if (!current || current == &PanelWindowProc) return;
+    HMODULE owner = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(current), &owner) ||
+        owner != GetModuleHandleW(nullptr))
+        return; // (another mod's: leave the chain as it is)
+    previousWindowProc = current;
+    SetLastError(0);
+    if (SetWindowLongPtrW(filteredWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&PanelWindowProc)) || !GetLastError()) {
+        static int told = 0;
+        if (told++ < 3) Log("the menu's mouse and Esc were taken from it by another mod's window hook; taken back");
+    }
+}
+
+#ifdef DESHROUDED_DEV
+// dev: a cursor without the mouse ("x y", UI units, in the file greeneye\deshrouded\cursor)
+std::atomic<int> testCursorX{-1}, testCursorY{-1};
+std::atomic<ULONGLONG> testCursorUntil{0};
+#endif
+
+// ---- words -----------------------------------------------------------------------------------------------------
+std::atomic<int> forcedLanguage{-1}, detectedLanguage{-1};
+ULONGLONG nextWords = 0;
+std::string words[text::IdCount];
+
+uint32_t Fnv1a32(const uint8_t* p, size_t n) {
+    uint32_t h = 0x811c9dc5u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 0x1000193u;
+    return h;
+}
+
+// The game's text for a loca key in the bundle ("" when it has none).
+std::string GameText(const uint8_t* bundle, int64_t at) {
+    if (!loca || at < 0) return {};
+    Text result = MakeText("");
+    loca(&result, Fnv1a32(bundle + at, 16));
+    if (!result.bytes || !result.length || result.length > 96) return {};
+    return std::string(result.bytes, result.length);
+}
+
+// Once a second: the game's language (it can change while the game runs) and the words in it.
+void RefreshWords(const uint8_t* bundle) {
+    const ULONGLONG now = GetTickCount64();
+    if (now < nextWords) return;
+    nextWords = now + 1000;
+    text::Lang lang;
+    if (text::Detect(GameText(bundle, legendaryAt), lang)) detectedLanguage = int(lang);
+    const int forced = forcedLanguage.load();
+    const int use = forced >= 0 ? forced : detectedLanguage.load() >= 0 ? detectedLanguage.load() : 0;
+    for (int id = 0; id < text::IdCount; ++id) {
+        std::string word;
+        // the game's own word, unless the ini asks for another language than the game's
+        if (forced < 0 || forced == detectedLanguage.load()) word = GameText(bundle, gameTextAt[id]);
+        words[id] = word.empty() ? text::Get(text::Lang(use), text::Id(id)) : word;
+    }
+}
+
+// ---- drawing ---------------------------------------------------------------------------------------------------
+template <class T> T& Field(void* p, size_t n) { return *reinterpret_cast<T*>(static_cast<uint8_t*>(p) + n); }
+uint64_t Pack(float x, float y) {
+    float xy[] = {x, y};
+    uint64_t value;
+    memcpy(&value, xy, 8);
+    return value;
+}
+struct Widget {
+    alignas(16) uint8_t raw[0x80]{};
+    void* handle() { return Field<void*>(raw, 8); }
+};
+// A positioned child of the current widget.
+struct Box {
+    Widget widget;
+    Box(float x, float y, float w, float h) {
+        begin(widget.raw, 0);
+        setSize(widget.handle(), Pack(w, h));
+        Field<uint64_t>(widget.handle(), 0x70) = Pack(x, y);
+    }
+    ~Box() { end(widget.raw); }
+};
+// colour: 0xAABBGGRR
+void Fill(Box& box, uint32_t colour) {
+    uint32_t image = 0;
+    struct Colour {
+        uint32_t rgba;
+        float brightness;
+    } c{colour, 1};
+    uint64_t packed;
+    memcpy(&packed, &c, 8);
+    drawImage(box.widget.raw, static_cast<float*>(static_cast<void*>(static_cast<uint8_t*>(box.widget.handle()) + 0x114)), &image, &packed);
+}
+void Rect(float x, float y, float w, float h, uint32_t colour) {
+    Box box(x, y, w, h);
+    Fill(box, colour);
+}
+// (the label reads "<" as markup: text between < > draws nothing)
+void Line(const std::string& value, uint8_t* bundle, uint32_t colour) {
+    const Text t = MakeText(value.c_str());
+    alignas(16) uint8_t buffer[0x400]{};
+    beginLabel(buffer, &t, bundle + styleAt, 0); // the style is only pointed at, never copied
+    buffer[0x3d] = 1;
+    Field<uint32_t>(buffer, 0xb0) = colour;
+    Field<float>(buffer, 0xb4) = 1;
+    endLabel(buffer);
+}
+void LineAt(float x, float y, float w, float h, const std::string& value, uint8_t* bundle, uint32_t colour) {
+    Box box(x, y, w, h);
+    Line(value, bundle, colour);
+}
+
+// ---- the rows ----------------------------------------------------------------------------------------------------
+enum Row { RowEnabled, RowFog, RowUnlimited, RowDeadly, RowTravel, RowCount };
+constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::ShroudFog, text::Unlimited, text::AlsoDeadly, text::FastTravel};
+bool IsSwitch(int which) { return which != RowFog; }
+bool& SwitchOf(Settings& s, int which) {
+    return which == RowEnabled ? s.enabled : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
+}
+
+// A slider row: its range, the setting it moves, the step a drag rounds to, and the value as shown.
+struct SliderSpec {
+    float low, high, round;
+    float* value;
+};
+SliderSpec SliderOf(Settings& s, int) { return {0.0f, 100.0f, 1.0f, &s.fog}; }
+void ShowValue(char* out, size_t size, int, float value) { sprintf_s(out, size, "%.0f%%", value); }
+
+bool open = false;
+bool devHold = false;       // dev: opened by menu-open.request, kept up without focus
+ULONGLONG devRequestAt = 0; // dev: next look for the request files
+int row = 0;           // the controller's marked row
+bool padShown = false; // the controller is in use: its row is marked
+int dragging = -1;     // the slider row the mouse holds
+bool mouseWas = false;
+float cursorX = 0, cursorY = 0; // the panel's own cursor, UI units
+Repeat repeatUp, repeatDown, repeatLeft, repeatRight;
+bool toggleWas = false, openWas = false, closeWas = false, acceptWas = false;
+
+float Clamp(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
+float RoundTo(float v, float step) { return floorf(v / step + 0.5f) * step; }
+
+bool Same(const Settings& a, const Settings& b) {
+    return a.enabled == b.enabled && a.fog == b.fog && a.unlimited == b.unlimited && a.deadly == b.deadly;
+}
+
+// One controller step on a row.
+void Step(Settings& s, int which, int direction) {
+    if (IsSwitch(which)) SwitchOf(s, which) = !SwitchOf(s, which);
+    else s.fog = Clamp(RoundTo(s.fog, 5.0f) + 5.0f * direction, 0.0f, 100.0f);
+}
+
+constexpr uint32_t kBackground = 0xf0201711u, kAccent = 0xff68cce8u, kWhite = 0xffffffffu, kMuted = 0xffb0b0b0u, kTrack = 0xff40342cu,
+                   kMark = 0x38ffffffu, kHover = 0x20ffffffu, kButton = 0xff40342cu, kButtonHover = 0xff5a4a3eu;
+
+struct Pointer {
+    bool have = false, down = false, pressed = false;
+    float x = -1, y = -1;
+    bool In(float left, float top, float w, float h) const { return have && x >= left && x < left + w && y >= top && y < top + h; }
+};
+
+// Draws the panel and takes the mouse's part in it. Sets close when Close was clicked.
+void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close) {
+    constexpr float kWidth = 900, kRowHeight = 50, kPad = 24, kValueX = 530, kBar = 250;
+    const float height = 66 + float(RowCount) * kRowHeight + 70;
+    const float x = 70, y = 230;
+    Rect(x, y, kWidth, height, kBackground);
+    Rect(x, y, kWidth, 3, kAccent);
+    LineAt(x + kPad, y + 18, kWidth - 2 * kPad, 34, "DESHROUDED", bundle, kAccent);
+    char number[32];
+    if (!pointer.down) dragging = -1;
+    for (int i = 0; i < RowCount; ++i) {
+        const float top = y + 62 + i * kRowHeight;
+        const bool hover = pointer.In(x + 8, top, kWidth - 16, kRowHeight - 4);
+        if (padShown && i == row) Rect(x + 8, top, kWidth - 16, kRowHeight - 4, kMark);
+        else if (hover || dragging == i) Rect(x + 8, top, kWidth - 16, kRowHeight - 4, kHover);
+        const bool lit = hover || dragging == i || (padShown && i == row);
+        LineAt(x + kPad, top + 10, kValueX - kPad - 8, kRowHeight - 14, words[kRowNames[i]], bundle, lit ? kWhite : kMuted);
+        const float valueX = x + kValueX;
+        if (IsSwitch(i)) {
+            // a switch: its knob at the right when on
+            bool& on = SwitchOf(s, i);
+            const float w = 64, h = 26, sy = top + 10;
+            Rect(valueX, sy, w, h, on ? kAccent : kTrack);
+            Rect(on ? valueX + w - h + 3 : valueX + 3, sy + 3, h - 6, h - 6, kWhite);
+            LineAt(valueX + w + 16, top + 10, 200, kRowHeight - 14, words[on ? text::On : text::Off], bundle, lit ? kWhite : kMuted);
+            if (hover && pointer.pressed) on = !on;
+        } else {
+            const SliderSpec spec = SliderOf(s, i);
+            const float low = spec.low, high = spec.high;
+            float& value = *spec.value;
+            if (pointer.pressed && pointer.In(valueX - 10, top, kBar + 20, kRowHeight - 4)) dragging = i;
+            if (dragging == i && pointer.have)
+                value = Clamp(RoundTo(low + (high - low) * Clamp((pointer.x - valueX) / kBar, 0, 1), spec.round), low, high);
+            const float fraction = Clamp((value - low) / (high - low), 0, 1);
+            Rect(valueX, top + 19, kBar, 8, kTrack);
+            if (fraction > 0.004f) Rect(valueX, top + 19, kBar * fraction, 8, kAccent);
+            Rect(valueX + kBar * fraction - 4, top + 12, 8, 22, lit ? kWhite : kMuted);
+            ShowValue(number, sizeof(number), i, value);
+            LineAt(valueX + kBar + 18, top + 10, kWidth - kValueX - kBar - kPad - 18, kRowHeight - 14, number, bundle, lit ? kWhite : kMuted);
+        }
+    }
+    {
+        // Close, with the key that also closes
+        const float bw = 190, bh = 40, bx = x + kWidth - kPad - bw, by = y + height - 56;
+        const bool over = pointer.In(bx, by, bw, bh);
+        Rect(bx, by, bw, bh, over ? kButtonHover : kButton);
+        LineAt(bx + 18, by + 7, bw - 24, bh - 10, words[text::Close], bundle, over ? kWhite : kMuted);
+        LineAt(x + kPad, by + 7, kWidth - bw - 3 * kPad, bh - 10, "Esc", bundle, kMuted);
+        if (over && pointer.pressed) close = true;
+    }
+}
+
+#include "native_panel.h"
+
+// The layer and the parent widget close in their destructors, so a fault while drawing (caught by SafeDraw) never
+// leaves them open: an open layer stops the game a few frames later.
+struct Layer {
+    alignas(16) uint8_t frame[0x400]{};
+    explicit Layer(const Text* name) { beginLayer(frame, name, 1, 0x16, -1, 0); }
+    ~Layer() { endLayer(frame); }
+};
+struct Parent {
+    Widget widget;
+    explicit Parent(const Text* name) {
+        named(widget.raw, name);
+        opaque(widget.raw);
+    }
+    ~Parent() { end(widget.raw); }
+};
+
+void Draw(Settings& s, bool& close) {
+    auto* bundle = Field<uint8_t*>(*root, kBundle);
+    if (!bundle) return;
+    RefreshWords(bundle);
+    static const Text name = MakeText("deshroudedMenu");
+    Layer layer(&name);
+    {
+        Parent top(&name);
+        Widget& parent = top.widget;
+        if (parent.handle()) {
+            const auto* screen = static_cast<const float*>(static_cast<void*>(static_cast<uint8_t*>(parent.handle()) + 0x114));
+            // the panel's own cursor: the raw mouse moves it (one count = one pixel of the game's window)
+            Pointer pointer;
+            RECT client{};
+            const float scale = filteredWindow && GetClientRect(filteredWindow, &client) && client.right > 0 ? screen[2] / float(client.right) : 1.0f;
+            const long dx = mouseDx.exchange(0), dy = mouseDy.exchange(0);
+#ifdef DESHROUDED_DEV
+            {
+                static ULONGLONG nextMouseLog = 0;
+                static long sumX = 0, sumY = 0;
+                sumX += dx, sumY += dy;
+                if (GetTickCount64() >= nextMouseLog) {
+                    nextMouseLog = GetTickCount64() + 1000;
+                    const auto current = filteredWindow ? reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC)) : nullptr;
+                    const bool ours = current == &PanelWindowProc;
+                    char owner[MAX_PATH] = "?";
+                    HMODULE module = nullptr;
+                    if (current && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                                      reinterpret_cast<LPCSTR>(current), &module))
+                        GetModuleFileNameA(module, owner, MAX_PATH);
+                    if (!ours) Log("dev mouse: the window procedure is %p in %s (ours %p, previous %p)", reinterpret_cast<void*>(current), owner,
+                                   reinterpret_cast<void*>(&PanelWindowProc), reinterpret_cast<void*>(previousWindowProc));
+                    Log("dev mouse: raw %d (absolute %d), moved %ld,%ld, cursor %.0f,%.0f, screen %.0f,%.0f %.0fx%.0f, scale %.3f, capture %d, hook ours %d, window %p",
+                        rawMice.exchange(0), absoluteMoves.exchange(0), sumX, sumY, cursorX, cursorY, screen[0], screen[1], screen[2], screen[3],
+                        scale, int(capture.load()), int(ours), static_cast<void*>(filteredWindow));
+                    sumX = sumY = 0;
+                }
+            }
+#endif
+            if (screen[2] > 4 && screen[3] > 4) { // (0 x 0 on the panel's first frame: no clamp then, or the cursor sticks at 0,0)
+                cursorX = Clamp(cursorX + float(dx) * scale, screen[0], screen[0] + screen[2] - 4);
+                cursorY = Clamp(cursorY + float(dy) * scale, screen[1], screen[1] + screen[3] - 4);
+            }
+            pointer.have = true;
+            pointer.x = cursorX, pointer.y = cursorY;
+            pointer.down = mouseDown.load();
+#ifdef DESHROUDED_DEV
+            if (GetTickCount64() < testCursorUntil.load()) {
+                cursorX = pointer.x = float(testCursorX.load()), cursorY = pointer.y = float(testCursorY.load());
+                pointer.down = inp::KeyDown(VK_LBUTTON);
+            }
+#endif
+            pointer.pressed = pointer.down && !mouseWas;
+            mouseWas = pointer.down;
+            if (pointer.pressed) padShown = false;
+            if (native::ready) native::DrawPanel(bundle, s, pointer, close);
+            else DrawPanel(bundle, s, pointer, close);
+            // the cursor, on top: a white arrow head with a dark edge
+            for (int i = 0; i < 9; ++i) Rect(cursorX - 1, cursorY + i * 2.0f - 1, 4 + i * 1.6f + 2, 3, 0xff000000u);
+            for (int i = 0; i < 9; ++i) Rect(cursorX, cursorY + i * 2.0f, 4 + i * 1.6f, 2, kWhite);
+        }
+    }
+}
+
+bool SafeDraw(Settings& s, bool& close) {
+    __try {
+        Draw(s, close);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void Close() {
+    open = false;
+    dragging = -1;
+    padPanelUntil = 0;
+    panelKeysUntil = 0;
+    TakeMouse(false);
+}
+
+void Open() {
+    if (!Playing()) return; // only from normal play: any other screen has the mouse and the keys itself
+    if (!TakeMouse(true)) {
+        Log("the menu could not take the mouse (the game's window was not found)");
+        return;
+    }
+    open = true;
+    mouseWas = true; // a button held now is not a click on the panel
+    padShown = false;
+    cursorX = 70 + 300, cursorY = 230 + 40; // on the panel
+    // the keys and buttons held right now are not presses for the panel
+    repeatUp.was = repeatDown.was = repeatLeft.was = repeatRight.was = closeWas = acceptWas = true;
+}
+
+// Once a frame in the in-game UI pass: the hotkeys, then the panel.
+void Frame() {
+    const ULONGLONG now = GetTickCount64();
+    if (open && now - lastFrame.load() > 1000) Close(); // the UI pass was away (the game left play): not open any more
+    lastFrame = now;
+    if (g_keysChanged.exchange(false)) LoadKeys(); // the ini was saved: its [Keys] may have changed
+    if (root && *root) {
+        uint8_t* bundle = nullptr;
+        Peek(*root, kBundle, bundle);
+        hudBundle.store(bundle, std::memory_order_relaxed);
+    }
+    ModTick(); // the settings into the game (main.cpp)
+#ifdef DESHROUDED_DEV
+    {
+        // dev: "x y" (UI units) in greeneye\\deshrouded\\cursor is the cursor for the next three seconds
+        static ULONGLONG nextLook = 0;
+        if (now >= nextLook && !g_ini.empty()) {
+            nextLook = now + 100;
+            const std::wstring path = g_ini.substr(0, g_ini.rfind(L'\\') + 1) + L"cursor";
+            FILE* f = nullptr;
+            if (!_wfopen_s(&f, path.c_str(), L"r") && f) {
+                int cx = -1, cy = -1;
+                if (fscanf_s(f, "%d %d", &cx, &cy) == 2) testCursorX = cx, testCursorY = cy, testCursorUntil = now + 3000;
+                fclose(f);
+                DeleteFileW(path.c_str());
+            }
+        }
+    }
+#endif
+    const bool focused = inp::GameHasFocus();
+    const bool typing = Typing(); // the game's chat or a text field, or a mod's text box
+    const inp::PadState pad = focused ? inp::ReadPad() : inp::PadState{};
+    // (nothing while typing: F8 or a rebound Menu* letter typed in the chat is a letter)
+    auto held = [&](const inp::Binding& b) { return focused && !typing && (KeysHeldLoose(b) || inp::PadHeld(b, pad)); };
+    AcquireSRWLockShared(&g_settingsLock);
+    Settings s = g_settings;
+    ReleaseSRWLockShared(&g_settingsLock);
+    const Settings before = s;
+
+    // an Esc press taken for the panel is given back to the game's window once it is up (or stuck: a missed release)
+    if (!open && filteredWindow && (!escapeHeld.load() || now - escapeHeldSince.load() > 3000)) RestoreWindowProc();
+
+    const bool playing = Playing();
+    const bool canDraw = ready && !faulted.load() && root && *root;
+    // Where the keys act: ToggleDeshrouded while playing (the panel is only ever open while playing), OpenMenu while playing
+    // with the menu available, the Menu* keys in the panel; never while typing. The pad filter and the window procedure
+    // keep a key from the game only there (the 250 ms lapse: the UI pass stopped, the game left play).
+    const bool toggleHere = (playing || OnHdMap()) && !typing, openHere = playing && !typing && canDraw;
+    toggleKeysUntil = toggleHere ? now + 250 : 0;
+    openKeysUntil = openHere ? now + 250 : 0;
+    // the keyboard: one action per key press, the most exact chord's (F7 toggles, Alt+F7 opens, F7 while sprinting toggles)
+    const inp::Binding* actions[] = {&keys.toggle, &keys.open};
+    presses.Update(actions, 2, focused);
+    const int keyAction = typing ? -1 : presses.Pressed(actions, 2);
+    // the controller: a chord's edge
+    const bool togglePadDown = focused && inp::PadHeld(keys.toggle, pad), openPadDown = focused && inp::PadHeld(keys.open, pad);
+    const bool togglePressed = keyAction == 0 || (togglePadDown && !toggleWas);
+    const bool openPressed = keyAction == 1 || (openPadDown && !openWas);
+    toggleWas = togglePadDown;
+    openWas = openPadDown;
+    const bool openDown = held(keys.open); // (below: while the opening chord is held, its buttons are not the panel's)
+    if (togglePressed && toggleHere) {
+        s.enabled = !s.enabled;
+        song::Toggled(g_ini.substr(0, g_ini.rfind(L'\\') + 1));
+    }
+    if (openPressed && openHere) {
+        if (open) Close();
+        else Open();
+    }
+#ifdef DESHROUDED_DEV
+    // dev: menu-open.request / menu-close.request in the mod's folder open and close the panel without keys or
+    // focus (the MCP's screenshots), and a panel opened so stays up while the game is in the background
+    if (now >= devRequestAt) {
+        devRequestAt = now + 250;
+        const std::wstring dir = g_ini.substr(0, g_ini.rfind(L'\\') + 1); // the mod's folder, as the dev cursor file
+        if (!g_ini.empty() && DeleteFileW((dir + L"song-test.request").c_str())) song::Sing(dir); // (dev: plays the song now)
+        if (!g_ini.empty() && GetFileAttributesW((dir + L"menu-open.request").c_str()) != INVALID_FILE_ATTRIBUTES) {
+            DeleteFileW((dir + L"menu-open.request").c_str());
+            if (canDraw && playing && !open) {
+                devHold = true;
+                open = true; // (Open() takes the mouse, which needs focus)
+                padShown = true;
+                repeatUp.was = repeatDown.was = repeatLeft.was = repeatRight.was = closeWas = acceptWas = true;
+                Log("dev: menu-open.request taken");
+            }
+        }
+        if (!g_ini.empty() && GetFileAttributesW((dir + L"menu-close.request").c_str()) != INVALID_FILE_ATTRIBUTES) {
+            DeleteFileW((dir + L"menu-close.request").c_str());
+            if (open) { devHold = false; open = false; Log("dev: menu-close.request taken"); }
+        }
+    }
+    if (devHold && !open) devHold = false;
+#endif
+    // the game opened a screen of its own (the backpack, the map, a dialog): the panel gives way
+    // (not on focus loss: Alt-Tab away and back finds the panel as it was; meanwhile it takes no input, see focused)
+    if (open && (!canDraw || !playing)) Close();
+
+    if (open && capture.load()) KeepMouse();
+    panelKeysUntil = open && !typing ? now + 250 : 0; // (the window procedure keeps a Menu* key from the game only then)
+    if (open) {
+        padPanelUntil = now + 250;
+        const bool chord = openDown; // while the opening chord is still held, its buttons are not the panel's
+        const bool closeDown = held(keys.close);
+        bool close = (closeDown && !closeWas) || escapePressed.exchange(false);
+        closeWas = closeDown;
+        const bool up = repeatUp.Update(!chord && held(keys.up), now), down = repeatDown.Update(!chord && held(keys.down), now);
+        const bool left = repeatLeft.Update(!chord && held(keys.left), now), right = repeatRight.Update(!chord && held(keys.right), now);
+        const bool acceptDown = focused && (pad.buttons & inp::kPadA) != 0; // A flips the switch
+        const bool accept = acceptDown && !acceptWas;
+        acceptWas = acceptDown;
+#ifdef DESHROUDED_DEV
+        if (up || down || left || right || accept)
+            Log("dev: pad nav up %d down %d left %d right %d accept %d (shown %d, row %d, buttons %04x)", up, down, left, right, accept, padShown, row, pad.buttons);
+#endif
+        if (up || down || left || right || accept) {
+            if (!padShown) padShown = true; // the first press only shows where the mark is
+            else {
+                if (up) row = (row + RowCount - 1) % RowCount;
+                if (down) row = (row + 1) % RowCount;
+                if (left) Step(s, row, -1);
+                if (right) Step(s, row, +1);
+                if (accept && IsSwitch(row)) Step(s, row, +1);
+            }
+        }
+        if (!SafeDraw(s, close)) {
+            faulted = true;
+            close = true;
+            Log("the menu stopped after a fault while drawing; the settings and the on/off key go on");
+        }
+        if (close) Close();
+    }
+    if (!Same(before, s)) SaveSettings(s);
+}
+
+std::atomic<bool> frameFaulted{false};
+bool SafeFrame() {
+    __try {
+        Frame();
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void PlayHook(void* self) {
+    nextPlay(self);
+    greeneye::Lease lease; // an older generation after a hot reload only calls on
+    if (lease && !g_off.load(std::memory_order_relaxed) && !frameFaulted.load(std::memory_order_relaxed) && !SafeFrame()) {
+        frameFaulted = true;
+        TakeMouse(false);
+        Log("the hotkeys and the menu stopped after a fault; the settings stay as the ini says");
+    }
+}
+
+// Hot reload: the window procedure is this generation's code, so the game's window gets its own back now.
+void Shutdown() {
+    Close();
+    capture = false;
+    RestoreWindowProc();
+}
+
+template <class T> void Take(T& out, uint8_t* at) { out = reinterpret_cast<T>(at); }
+
+// The hotkeys always; the panel when everything it draws with is found (all from the layout table).
+bool Init(const GreeneyeHost* host) {
+    uint8_t* play = R.hotkeys ? R.play : nullptr; // doPlayStateUi
+    if (!play) {
+        Log("the in-game UI pass, the UI root or the HUD screen was not found in this game version; no hotkeys and no menu (the ini still works)");
+        return false;
+    }
+    kUiScreen = R.uiScreen;
+    kTextInputFlag = R.typing ? R.textInput : 0;
+    kBundle = R.rootBundle;
+    const bool ok = R.menu;
+    Take(begin, R.uiBegin), Take(end, R.uiEnd), Take(setSize, R.uiSetSize), Take(beginLayer, R.uiBeginLayer), Take(endLayer, R.uiEndLayer);
+    Take(named, R.uiNamed), Take(opaque, R.uiOpaque), Take(beginLabel, R.uiBeginLabel), Take(endLabel, R.uiEndLabel), Take(drawImage, R.uiDraw);
+    root = R.root;
+    styleAt = ok ? int64_t(R.styleDefault) : -1;
+    screenPlaying = R.screenPlaying;
+    // Optional: the game's own words. Without them the menu uses its own table (English until the ini says otherwise).
+    for (int64_t& at : gameTextAt) at = -1;
+    if (R.words) {
+        Take(loca, R.uiLoca);
+        legendaryAt = int64_t(R.wordLegendary);
+        gameTextAt[text::On] = int64_t(R.wordOn);
+        gameTextAt[text::Off] = int64_t(R.wordOff);
+        gameTextAt[text::Close] = int64_t(R.wordClose);
+    }
+    if (!g_ini.empty()) {
+        wchar_t value[32]{};
+        GetPrivateProfileStringW(L"Menu", L"Language", L"auto", value, 32, g_ini.c_str());
+        std::string code8;
+        for (const wchar_t* c = value; *c; ++c) code8 += *c < 128 ? char(*c) : '?';
+        forcedLanguage = text::ParseCode(code8);
+    }
+    for (int id = 0; id < text::IdCount; ++id) words[id] = text::Get(text::Lang::en, text::Id(id));
+    LoadKeys();
+    if (ok) native::Init(); // optional: without it the panel draws itself
+    ready = ok;
+    if (!ok)
+        Log("the menu's parts were not all found in this game build (root %p, style %lld); the on/off key still works", root, styleAt);
+    nextPlay = reinterpret_cast<PlayFn>(host->hook(play, reinterpret_cast<void*>(&PlayHook), 18, nullptr, 0));
+    if (!nextPlay) {
+        Log("could not hook the in-game UI pass; no hotkeys and no menu (the ini still works)");
+        return false;
+    }
+    if (R.infinity && R.uiBeginLabel) {
+        // 17 bytes: mov [rsp+8], rbx / mov [rsp+0x10], rsi / mov [rsp+0x18], rdi / push r14
+        nextLabel = reinterpret_cast<LabelFn>(host->hook(R.uiBeginLabel, reinterpret_cast<void*>(&LabelHook), 17, nullptr, 0));
+        if (!nextLabel) Log("could not hook the game's label call; the Shroud timer shows its time as usual");
+    }
+    if (!inp::InstallPadFilter(host, &PadFilter)) Log("XInput is not as expected; the game also sees the controller's Deshrouded buttons");
+    Log("%s turns Deshrouded on or off, %s opens the menu%s (style +0x%llx, play screen %d, game words %s)", inp::BindingToText(keys.toggle).c_str(),
+        inp::BindingToText(keys.open).c_str(), ok ? "" : " (menu unavailable)", styleAt, screenPlaying, loca ? "yes" : "no");
+    return true;
+}
+
+} // namespace menu

@@ -1,0 +1,111 @@
+#pragma once
+// The menu's words in every language Enshrouded supports. UTF-8; build with /utf-8.
+// The game's own word for the Shroud in each language (its loca tables, read offline with tools/loca_words.py: key
+// 0x50a90035 "The Shroud", 0x33f9a06c "Time in the Shroud"; 0x4e662c7e "Fast Travel" inside FastTravel). Where the game has the word itself (On, Off, Close) its
+// own text is shown instead (menu.h: GameText); these are the fallback and the rest.
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+
+namespace deshrouded::text {
+
+enum class Lang : uint8_t { en, fr, it, de, es, ja, ko, pl, pt, ru, zhHans, zhHant, tr, uk, th, count };
+inline constexpr const char* kCodes[] = {"en", "fr", "it", "de", "es", "ja", "ko", "pl", "pt", "ru", "zh-hans", "zh-hant", "tr", "uk", "th"};
+
+enum Id { Deshrouded, On, Off, ShroudFog, Unlimited, AlsoDeadly, FastTravel, Close, IdCount };
+
+inline constexpr const char* kTexts[size_t(Lang::count)][IdCount] = {
+    // en
+    {"Deshrouded", "On", "Off", "Shroud fog", "Unlimited time in the Shroud", "Also in deadly Shroud", "Fast Travel in the Shroud", "Close"},
+    // fr
+    {"Deshrouded", "Activé", "Désactivé", "Brouillard de la Brume", "Temps illimité dans la Brume", "Aussi dans la Brume mortelle", "Voyage rapide dans la Brume", "Fermer"},
+    // it
+    {"Deshrouded", "Attivo", "Disattivo", "Nebbia del Manto", "Tempo illimitato nel Manto", "Anche nel Manto letale", "Spostamento rapido nel Manto", "Chiudi"},
+    // de
+    {"Deshrouded", "An", "Aus", "Miasma-Nebel", "Unbegrenzte Zeit im Miasma", "Auch im tödlichen Miasma", "Schnellreise im Miasma", "Schließen"},
+    // es
+    {"Deshrouded", "Activado", "Desactivado", "Niebla del Velo", "Tiempo ilimitado en el Velo", "También en el Velo mortal", "Viaje rápido en el Velo", "Cerrar"},
+    // ja
+    {"Deshrouded", "オン", "オフ", "シュラウドの霧", "シュラウド内の滞在時間を無制限に", "致死のシュラウドにも適用", "シュラウド内でファストトラベル", "閉じる"},
+    // ko
+    {"Deshrouded", "켜짐", "꺼짐", "어둠의 장막 안개", "어둠의 장막에서 무제한 체류", "치명적인 어둠의 장막에도 적용", "어둠의 장막에서 빠른 이동", "닫기"},
+    // pl
+    {"Deshrouded", "Wł.", "Wył.", "Gęstość Mgły", "Nieograniczony czas we Mgle", "Także w zabójczej Mgle", "Szybka podróż we Mgle", "Zamknij"},
+    // pt
+    {"Deshrouded", "Ativado", "Desativado", "Névoa da Mortalha", "Tempo ilimitado na Mortalha", "Também na Mortalha mortal", "Viagem Rápida na Mortalha", "Fechar"},
+    // ru
+    {"Deshrouded", "Вкл.", "Выкл.", "Туман Пелены", "Неограниченное время в Пелене", "Также в смертельной Пелене", "Быстрое перемещение в Пелене", "Закрыть"},
+    // zh-hans
+    {"Deshrouded", "开", "关", "瘴气雾", "瘴气中停留时间无限", "致命瘴气中同样生效", "瘴气中快速移动", "关闭"},
+    // zh-hant
+    {"Deshrouded", "開", "關", "瘴氣霧", "瘴氣中停留時間無限", "致命瘴氣中同樣生效", "瘴氣中快速旅行", "關閉"},
+    // tr
+    {"Deshrouded", "Açık", "Kapalı", "Pus sisi", "Pus'ta sınırsız süre", "Ölümcül Pus'ta da", "Pus'ta Hızlı Seyahat", "Kapat"},
+    // uk
+    {"Deshrouded", "Увімк.", "Вимк.", "Туман Савану", "Необмежений час у Савані", "Також у смертельному Савані", "Швидка подорож у Савані", "Закрити"},
+    // th
+    {"Deshrouded", "เปิด", "ปิด", "หมอกชราวด์", "อยู่ในชราวด์ได้ไม่จำกัดเวลา", "รวมถึงชราวด์อันตรายถึงตาย", "วาร์ปในชราวด์", "ปิด"},
+};
+
+inline const char* Get(Lang lang, Id id) {
+    const size_t l = size_t(lang) < size_t(Lang::count) ? size_t(lang) : 0;
+    return kTexts[l][id];
+}
+
+// "auto" (or anything unknown) is -1; otherwise the language with that code ("de", "zh-hans").
+inline int ParseCode(std::string_view code) {
+    std::string lower;
+    for (char c : code)
+        if (c != ' ' && c != '\t') lower += char(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    if (lower == "zh" || lower == "zh-cn" || lower == "zh_cn" || lower == "zh_hans") lower = "zh-hans";
+    if (lower == "zh-tw" || lower == "zh_tw" || lower == "zh_hant") lower = "zh-hant";
+    if (lower == "pt-br" || lower == "pt_br") lower = "pt";
+    for (size_t i = 0; i < size_t(Lang::count); ++i)
+        if (lower == kCodes[i]) return int(i);
+    return -1;
+}
+
+// The game's language from its own word for "Legendary" (the rarity), as Find and Embervale Teleport tell it.
+// False when the text is empty or unknown; the caller keeps its previous language then.
+inline bool Detect(std::string_view legendary, Lang& out) {
+    auto has = [&](const char* part) { return legendary.find(part) != std::string_view::npos; };
+    auto starts = [&](const char* prefix) {
+        size_t n = strlen(prefix);
+        if (legendary.size() < n) return false;
+        for (size_t i = 0; i < n; ++i) {
+            char a = legendary[i];
+            if (a >= 'A' && a <= 'Z') a = char(a - 'A' + 'a');
+            if (a != prefix[i]) return false;
+        }
+        return true;
+    };
+    if (legendary.empty()) return false;
+    if (starts("legendary")) out = Lang::en;
+    else if (starts("legendär") || starts("legendÄr")) out = Lang::de;
+    else if (starts("légend") || starts("lÉgend")) out = Lang::fr;
+    else if (starts("legendari")) out = Lang::es;
+    else if (starts("leggend")) out = Lang::it;
+    else if (starts("legendá") || starts("legendÁ") || starts("lend")) out = Lang::pt;
+    else if (starts("legendarn")) out = Lang::pl;
+    else if (starts("efsane")) out = Lang::tr;
+    else if (has("Леген") || has("ЛЕГЕН") || has("леген")) {
+        // Russian or Ukrainian: the letters only Ukrainian has, else its endings (-ний, -на, -не).
+        auto ends = [&](const char* suffix) {
+            size_t n = strlen(suffix);
+            return legendary.size() >= n && legendary.substr(legendary.size() - n) == suffix;
+        };
+        bool uk = has("і") || has("І") || has("ї") || has("Ї") || has("є") || has("Є") || has("ґ") || has("Ґ") || ends("ний") ||
+                  ends("на") || ends("не") || ends("НИЙ") || ends("НА") || ends("НЕ");
+        out = uk && !has("ы") && !has("Ы") ? Lang::uk : Lang::ru;
+    } else if (has("전설")) out = Lang::ko;
+    else if (has("レジェ") || has("伝説")) out = Lang::ja;
+    else if (has("传") || has("说")) out = Lang::zhHans;
+    else if (has("傳") || has("說")) out = Lang::zhHant;
+    else if (legendary.size() >= 3 && uint8_t(legendary[0]) == 0xE0 && (uint8_t(legendary[1]) == 0xB8 || uint8_t(legendary[1]) == 0xB9))
+        out = Lang::th;
+    else return false;
+    return true;
+}
+
+} // namespace deshrouded::text
