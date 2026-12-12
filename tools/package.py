@@ -12,7 +12,8 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-LOADER = os.path.join(ROOT, '..', 'GreeneyeLoader', 'bin', 'dbgcore.dll')
+# the released loader build (GREENEYE_LOADER), else GreeneyeLoader\bin's, which may be a later unreleased build
+LOADER = os.environ.get('GREENEYE_LOADER') or os.path.join(ROOT, '..', 'GreeneyeLoader', 'bin', 'dbgcore.dll')
 MOD = 'greeneye/deshrouded/'
 
 version = json.load(open(os.path.join(ROOT, 'mod.json')))['version']
