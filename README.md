@@ -9,7 +9,7 @@ Less Shroud. Thin the Shroud's fog with a slider, see the Shroud Roots without t
 - **F7** turns it all on or off, **Alt+F7** opens a small menu drawn with the game's own interface (mouse or controller: LB + D-pad Right). 15 languages, following the game's setting (`src/strings.h`).
 - With the HD map add-on of [The Worst Map Mod](https://www.nexusmods.com/enshrouded/mods/220), the world map shows no Shroud while Deshrouded is on (shared block `Local\GreeneyeDeshrouded-<pid>`, `src/shared_state.h`).
 
-Download and install instructions: see the Nexus Mods page. The player-facing readme is [dist/README.txt](dist/README.txt).
+Download and install instructions: see the [Nexus Mods page](https://www.nexusmods.com/enshrouded/mods/518). The player-facing readme is [dist/README.txt](dist/README.txt).
 
 ## Settings
 
