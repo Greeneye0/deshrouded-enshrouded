@@ -1,4 +1,4 @@
-Deshrouded 1.0.1 for Enshrouded
+Deshrouded 1.0.2 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time
@@ -11,13 +11,15 @@ How to use it
    At 50% fog or less, the purple cloud around Shroud Roots and the blue haze of the small
    Shroud growths are hidden as well.
 2. F7 turns everything off and on.
-3. Alt+F7 opens the Deshrouded menu: the switch, the Shroud fog slider (100% = the game's own
-   fog, 0% = none), Unlimited time in the Shroud, Also in deadly Shroud (off by default) and
+3. Alt+F7 opens the Deshrouded menu (in the world or over the World Map): the switch, Only on
+   the map, the Shroud fog slider (100% = the game's own fog, 0% = none), Shroud on the map,
+   Unlimited time in the Shroud, Also in deadly Shroud (off by default) and
    Fast Travel in the Shroud. Use it with the mouse. Esc or Close when you are done.
-   Controller: hold LB and press D-pad Right; D-pad Up and Down move through the menu, Left and
-   Right change the setting, B closes.
+   Controller: hold LT and press X for the menu (LT and Y switch Deshrouded on or off);
+   D-pad Up and Down move through the menu, Left and Right change the setting, B closes.
 4. With The Worst Map Mod and its HD Map add-on, the World Map and the minimap show no Shroud
-   while Deshrouded is on, and F7 works with the map open.
+   while Deshrouded is on, and F7 works with the map open. The Shroud on the map slider brings
+   back as much of the map's Shroud as you like (0% = none, 100% = as in the game).
 5. Only on the map (menu switch, MapOnly in the settings): the World Map and minimap lose the
    Shroud, while the world keeps its fog, timer and fast travel rule as in the game.
 
@@ -62,7 +64,8 @@ same file.
   AlsoInDeadlyShroud   false: the same in deadly Shroud
   FastTravelInShroud   true
   MapOnly              false: only the map and minimap lose the Shroud
-  [Keys]               ToggleDeshrouded=F7, OpenMenu=Alt+F7 and the controller buttons
+  MapShroud            0: percent of the Shroud the HD map and minimap still show
+  [Keys]               ToggleDeshrouded=F7, Pad:LT+Y and OpenMenu=Alt+F7, Pad:LT+X
   [Menu] Language      auto (the game's), or one of the 15 languages
 
 Updates

@@ -30,12 +30,13 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.0.1";
+constexpr char kVersion[] = "1.0.2";
 
 // ---- settings -------------------------------------------------------------------------------------------------
 struct Settings {
     bool enabled = true;    // F7: everything below, or the game as it is
     float fog = 30.0f;      // the Shroud's fog cloud, percent of the game's own (100 = unchanged, 0 = none)
+    float mapShroud = 0.0f; // the Shroud on the HD map and minimap while on, percent of the game's own (0 = none)
     bool unlimited = true;  // the Shroud timer never runs down
     bool deadly = false;    // ... in deadly Shroud too (needs unlimited)
     bool travel = true;     // fast travel works in the Shroud (and the map's "not possible" banner is gone)
@@ -104,6 +105,7 @@ void ReadSettings() {
     s.deadly = ReadSwitch(L"AlsoInDeadlyShroud", s.deadly);
     s.travel = ReadSwitch(L"FastTravelInShroud", s.travel);
     s.mapOnly = ReadSwitch(L"MapOnly", s.mapOnly);
+    s.mapShroud = ReadFloat(L"MapShroud", s.mapShroud, 0.0f, 100.0f);
     AcquireSRWLockExclusive(&g_settingsLock);
     g_settings = s;
     ReleaseSRWLockExclusive(&g_settingsLock);
@@ -132,6 +134,7 @@ void WriteSettings() {
     wcscpy_s(text, s.deadly ? L"true" : L"false"), put(L"AlsoInDeadlyShroud");
     wcscpy_s(text, s.travel ? L"true" : L"false"), put(L"FastTravelInShroud");
     wcscpy_s(text, s.mapOnly ? L"true" : L"false"), put(L"MapOnly");
+    swprintf_s(text, L"%.0f", s.mapShroud), put(L"MapShroud");
 }
 
 // The ini is watched on a thread of its own (a slow disk must not stall a frame): a saved change shows within a second.
@@ -236,8 +239,11 @@ void OpenShared() {
 void PublishShared(const Settings& s) {
     if (!g_shared) return;
     const uint8_t on = s.enabled ? 1 : 0, fog = uint8_t(s.fog + 0.5f), unlimited = InWorld(s) && s.unlimited, deadly = InWorld(s) && s.unlimited && s.deadly;
-    if (g_shared->magic == 0x31485344 && g_shared->on == on && g_shared->fogPercent == fog && g_shared->unlimited == unlimited && g_shared->deadlyToo == deadly) return;
-    g_shared->on = on, g_shared->fogPercent = fog, g_shared->unlimited = unlimited, g_shared->deadlyToo = deadly;
+    const uint8_t mapShroud = uint8_t(s.mapShroud + 0.5f);
+    if (g_shared->magic == 0x31485344 && g_shared->on == on && g_shared->fogPercent == fog && g_shared->unlimited == unlimited && g_shared->deadlyToo == deadly &&
+        g_shared->mapShroud == mapShroud)
+        return;
+    g_shared->on = on, g_shared->fogPercent = fog, g_shared->unlimited = unlimited, g_shared->deadlyToo = deadly, g_shared->mapShroud = mapShroud;
     ++g_shared->sequence;
     g_shared->magic = 0x31485344;
 }

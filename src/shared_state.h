@@ -15,6 +15,7 @@ struct DeshroudedShared {
     uint8_t unlimited;  // the Shroud timer is kept full
     uint8_t deadlyToo;  // ... in deadly Shroud too
     uint32_t sequence;  // goes up with every change
-    uint32_t reserved;
+    uint8_t mapShroud;  // the Shroud on the HD map and minimap while on, 0..100 (0 = none; 1.0.1 and older left it 0)
+    uint8_t reserved[3];
 };
 static_assert(sizeof(DeshroudedShared) == 16);

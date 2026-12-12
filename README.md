@@ -6,8 +6,8 @@ Less Shroud. Thin the Shroud's fog with a slider, see the Shroud Roots without t
 - **Shroud Roots in plain sight**: at 50% fog or less, the purple cloud around Shroud Roots and the blue haze of the small Shroud growths are hidden.
 - **Unlimited time in the Shroud**: the timer never runs down (it shows the infinity sign). Optionally in deadly Shroud too.
 - **Fast travel in the Shroud**: the "not possible while in the Shroud" check is gone; falling and being under water still block it.
-- **F7** turns it all on or off, **Alt+F7** opens a small menu drawn with the game's own interface (mouse or controller: LB + D-pad Right). 15 languages, following the game's setting (`src/strings.h`).
-- With the HD map add-on of [The Worst Map Mod](https://www.nexusmods.com/enshrouded/mods/220), the World Map and minimap show no Shroud while Deshrouded is on; "Only on the map" (MapOnly) keeps the world as in the game (shared block `Local\GreeneyeDeshrouded-<pid>`, `src/shared_state.h`).
+- **F7** turns it all on or off, **Alt+F7** opens a small menu drawn with the game's own interface (mouse or controller: LT + X; LT + Y switches it on or off). 15 languages, following the game's setting (`src/strings.h`).
+- With the HD map add-on of [The Worst Map Mod](https://www.nexusmods.com/enshrouded/mods/220), the World Map and minimap show no Shroud while Deshrouded is on, or as much as the "Shroud on the map" slider (MapShroud) asks; "Only on the map" (MapOnly) keeps the world as in the game (shared block `Local\GreeneyeDeshrouded-<pid>`, `src/shared_state.h`).
 
 Download and install instructions: see the [Nexus Mods page](https://www.nexusmods.com/enshrouded/mods/518). The player-facing readme is [dist/README.txt](dist/README.txt).
 

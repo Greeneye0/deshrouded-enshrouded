@@ -21,11 +21,11 @@ The Shroud hides half of Embervale behind a thick fog and a timer that counts do
 [*][b]Unlimited time in the Shroud.[/b] The Shroud timer never runs down, so the Shroud never hurts you. The timer shows ∞.[/*]
 [*][b]Also in deadly Shroud[/b], if you want it (off by default): the red Shroud above your Flame level, which normally kills within seconds.[/*]
 [*][b]Fast travel in the Shroud.[/b] The "Fast travel is not possible while in the Shroud" message is gone, and you can travel from the map or a Flame Altar as anywhere else. Falling and being under water still block it, as in the game.[/*]
-[*][b]F7 turns everything on or off[/b], for a look at the real Shroud now and then. [b]Alt+F7 opens a small menu[/b], drawn with the game's own interface: the switch, Only on the map, the fog slider and the three options above. Use it with the mouse or a controller; Esc or Close when you are done.[/*]
-[*][b]A clear HD map and minimap.[/b] With [url=https://www.nexusmods.com/enshrouded/mods/220]The Worst Map Mod[/url] and its HD Map add-on, the World Map and the minimap draw no Shroud while Deshrouded is on, and F7 works with the map open.[/*]
+[*][b]F7 turns everything on or off[/b], for a look at the real Shroud now and then. [b]Alt+F7 opens a small menu[/b], drawn with the game's own interface, in the world or over the World Map: the switch, Only on the map, the fog slider, Shroud on the map and the three options above. Use it with the mouse or a controller; Esc or Close when you are done.[/*]
+[*][b]A clear HD map and minimap.[/b] With [url=https://www.nexusmods.com/enshrouded/mods/220]The Worst Map Mod[/url] and its HD Map add-on, the World Map and the minimap draw no Shroud while Deshrouded is on, and F7 works with the map open. The Shroud on the map slider brings back as much of the map's Shroud as you like.[/*]
 [*][b]Only on the map[/b], if you like the Shroud as it is: the World Map and minimap lose the Shroud, while the world keeps its fog, timer and fast travel rule as in the game.[/*]
 [*][b]In your language:[/b] the menu follows the game's language setting, in all 15 languages Enshrouded supports.[/*]
-[*][b]Controller support:[/b] hold LB and press D-pad Right for the menu; D-pad Up and Down move through it, Left and Right change the setting, B closes.[/*]
+[*][b]Controller support:[/b] hold LT and press Y to switch Deshrouded on or off, or LT and X for the menu (buttons none of my other mods use); D-pad Up and Down move through it, Left and Right change the setting, B closes.[/*]
 [/list]
 [center][img]https://staticdelivery.nexusmods.com/mods/5811/images/518/518-1797037755-1594619463.jpg[/img]
 
@@ -91,7 +91,8 @@ The menu covers everything. The same settings are in [i]greeneye\deshrouded\desh
 [*][b]AlsoInDeadlyShroud[/b] = false: the same in deadly Shroud. Needs UnlimitedTime.[/*]
 [*][b]FastTravelInShroud[/b] = true: fast travel works in the Shroud.[/*]
 [*][b]MapOnly[/b] = false: only the World Map and minimap (with the HD Map add-on) lose the Shroud; the world stays as in the game.[/*]
-[*][b]ToggleDeshrouded[/b] = F7 and [b]OpenMenu[/b] = Alt+F7, Pad:LB+Right: the keys. Any key with Shift+, Ctrl+ or Alt+ in front; a controller button goes after a comma.[/*]
+[*][b]MapShroud[/b] = 0: how much Shroud the HD Map and minimap still show while Deshrouded is on, in percent of the game's own. Deadly Shroud keeps its red tint.[/*]
+[*][b]ToggleDeshrouded[/b] = F7, Pad:LT+Y and [b]OpenMenu[/b] = Alt+F7, Pad:LT+X: the keys. Any key with Shift+, Ctrl+ or Alt+ in front; a controller button goes after a comma.[/*]
 [*][b]Language[/b] = auto: the menu's language, if you want another than the game's.[/*]
 [/list]
 
@@ -156,6 +157,14 @@ They all run on the Greeneye Loader, so they install side by side.
 [size=4][b]Changelog[/b][/size]
 
 The last 10 versions, newest first.
+
+[b]1.0.2[/b]
+[list]
+[*]Shroud on the map: a new slider in the menu (MapShroud in the settings file) for how much Shroud the HD Map and minimap show while Deshrouded is on, from none (the default, as before) to the game's own. Needs The Worst Map Mod 1.3.68. Requested by IsaacOscar.[/*]
+[*]F7 now works with the World Map open however the mods were installed; before, it could miss the HD Map add-on and do nothing there. Reported by IsaacOscar.[/*]
+[*]Alt+F7 opens the menu over the World Map too, so the map's Shroud can be set while looking at it.[/*]
+[*]Controller: hold LT and press Y to switch Deshrouded on or off (new), LT and X for the menu. The menu was LB + D-pad Right, which The Worst Map Mod also uses to toggle the minimap; a settings file still holding the old buttons is moved to the new ones.[/*]
+[/list]
 
 [b]1.0.1[/b]
 [list]

@@ -93,29 +93,9 @@ int Screen() {
     uint8_t screen = 0;
     return client && kUiScreen && Peek(client, kUiScreen, screen) ? screen : -1;
 }
-// The world map is shown and the HD map add-on (The Worst Map Mod's hdworld.pak, which draws no Shroud while Deshrouded
-// is on) is installed: there F7 shows the map with or without the Shroud. Looked for beside this mod's folder (the
-// map mod's folder next to it, also under Kiln) and in the game's greeneye folder, every 10 s.
-bool HdMapPresent() {
-    static bool found = false;
-    static ULONGLONG nextLook = 0;
-    const ULONGLONG now = GetTickCount64();
-    if (now < nextLook) return found;
-    nextLook = now + 10000;
-    std::wstring dir = g_ini.substr(0, g_ini.rfind(L'\\'));                 // ...\greeneye\deshrouded
-    dir = dir.substr(0, dir.rfind(L'\\') + 1);                               // ...\greeneye\.
-    bool any = !dir.empty() && GetFileAttributesW((dir + L"unlock-map-markers\\hdworld.pak").c_str()) != INVALID_FILE_ATTRIBUTES;
-    wchar_t exe[MAX_PATH]{};
-    if (!any && GetModuleFileNameW(nullptr, exe, MAX_PATH)) {
-        std::wstring game(exe);
-        game = game.substr(0, game.rfind(L'\\') + 1);
-        any = GetFileAttributesW((game + L"greeneye\\unlock-map-markers\\hdworld.pak").c_str()) != INVALID_FILE_ATTRIBUTES;
-    }
-    if (any != found) Log("HD map add-on %s: F7 %s on the world map", any ? "found" : "not found", any ? "works" : "doesn't act");
-    found = any;
-    return found;
-}
-bool OnHdMap() { return R.screenMap > 0 && Screen() == R.screenMap && HdMapPresent(); }
+// The world map is shown: F7 works there too (with the HD map add-on it shows the map with or without the Shroud). Up to
+// 1.0.1 only once the add-on's hdworld.pak was found on disk, which missed some installs (a Nexus bug report, 2026-12-12).
+bool OnMap() { return R.screenMap > 0 && Screen() == R.screenMap; }
 
 bool Playing() {
     const int shown = Screen();
@@ -152,16 +132,30 @@ std::atomic<ULONGLONG> toggleKeysUntil{0}; // ToggleDeshrouded acts (playing, no
 std::atomic<ULONGLONG> openKeysUntil{0};   // OpenMenu acts (that, and the menu can be drawn)
 std::atomic<ULONGLONG> panelKeysUntil{0};  // the Menu* keys act (the panel is open, nothing typed)
 
-// Alt+F7, as Radiance's Alt+F8: Alt is not the game's, so F7 is the on/off key and Alt+F7 only the menu. LB + D-pad
-// Right on a controller (Radiance has LB + Left).
-constexpr char kOpenMenuDefault[] = "Alt+F7, Pad:LB+Right";
+// Alt+F7, as Radiance's Alt+F8: Alt is not the game's, so F7 is the on/off key and Alt+F7 only the menu. On a controller
+// hold LT and press X (the menu) or Y (on/off): up to 1.0.1 the menu was LB + Right, which is also The Worst Map Mod's
+// Toggle Minimap in play, and every LB + face/D-pad chord is another Greeneye mod's (Find LB+X, Town Portals LB+Y, the
+// map's glow LB+A, Auto Loot LB+B, the map LB+Up/Down/Right, Radiance LB+Left). LT + a face button is used by no
+// released mod in play or on the World Map (the map's LT ones are its dev live view; LT + D-pad are its floors and
+// presets, LT+RT Embervale Teleport). A file that still holds an old default exactly is moved to the new one; any other
+// value is the player's own and stays.
+constexpr char kOpenMenuDefault[] = "Alt+F7, Pad:LT+X", kOpenMenuOldDefault[] = "Alt+F7, Pad:LB+Right";
+constexpr char kToggleDefault[] = "F7, Pad:LT+Y", kToggleOldDefault[] = "F7, NoPad";
 
 void LoadKeys() {
     if (g_ini.empty()) return;
     char ini[MAX_PATH * 3]{};
     WideCharToMultiByte(CP_ACP, 0, g_ini.c_str(), -1, ini, sizeof(ini), nullptr, nullptr);
     static void (*const log)(const char*) = [](const char* line) { Log("%s", line); };
-    keys.toggle = inp::ReadIniBinding(ini, "Keys", "ToggleDeshrouded", "F7, NoPad", log);
+    auto upgrade = [&](const char* name, const char* old, const char* now) {
+        char was[128]{};
+        GetPrivateProfileStringA("Keys", name, "", was, sizeof(was), ini);
+        if (inp::Same(inp::Trim(was), old) && WritePrivateProfileStringA("Keys", name, now, ini))
+            Log("[Keys] %s: the old default %s is now %s (controller buttons no other Greeneye mod uses)", name, old, now);
+    };
+    upgrade("ToggleDeshrouded", kToggleOldDefault, kToggleDefault);
+    upgrade("OpenMenu", kOpenMenuOldDefault, kOpenMenuDefault);
+    keys.toggle = inp::ReadIniBinding(ini, "Keys", "ToggleDeshrouded", kToggleDefault, log);
     keys.open = inp::ReadIniBinding(ini, "Keys", "OpenMenu", kOpenMenuDefault, log);
     keys.up = inp::ReadIniBinding(ini, "Keys", "MenuUp", "NoKeys, Pad:Up", log);
     keys.down = inp::ReadIniBinding(ini, "Keys", "MenuDown", "NoKeys, Pad:Down", log);
@@ -547,9 +541,9 @@ void LineAt(float x, float y, float w, float h, const std::string& value, uint8_
 }
 
 // ---- the rows ----------------------------------------------------------------------------------------------------
-enum Row { RowEnabled, RowMapOnly, RowFog, RowUnlimited, RowDeadly, RowTravel, RowCount };
-constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::MapOnly, text::ShroudFog, text::Unlimited, text::AlsoDeadly, text::FastTravel};
-bool IsSwitch(int which) { return which != RowFog; }
+enum Row { RowEnabled, RowMapOnly, RowFog, RowMapShroud, RowUnlimited, RowDeadly, RowTravel, RowCount };
+constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::MapOnly, text::ShroudFog, text::MapShroud, text::Unlimited, text::AlsoDeadly, text::FastTravel};
+bool IsSwitch(int which) { return which != RowFog && which != RowMapShroud; }
 bool& SwitchOf(Settings& s, int which) {
     return which == RowEnabled ? s.enabled : which == RowMapOnly ? s.mapOnly : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
 }
@@ -559,7 +553,7 @@ struct SliderSpec {
     float low, high, round;
     float* value;
 };
-SliderSpec SliderOf(Settings& s, int) { return {0.0f, 100.0f, 1.0f, &s.fog}; }
+SliderSpec SliderOf(Settings& s, int which) { return {0.0f, 100.0f, 1.0f, which == RowMapShroud ? &s.mapShroud : &s.fog}; }
 void ShowValue(char* out, size_t size, int, float value) { sprintf_s(out, size, "%.0f%%", value); }
 
 bool open = false;
@@ -578,13 +572,16 @@ float RoundTo(float v, float step) { return floorf(v / step + 0.5f) * step; }
 
 bool Same(const Settings& a, const Settings& b) {
     return a.enabled == b.enabled && a.fog == b.fog && a.unlimited == b.unlimited && a.deadly == b.deadly && a.travel == b.travel &&
-           a.mapOnly == b.mapOnly;
+           a.mapOnly == b.mapOnly && a.mapShroud == b.mapShroud;
 }
 
 // One controller step on a row.
 void Step(Settings& s, int which, int direction) {
     if (IsSwitch(which)) SwitchOf(s, which) = !SwitchOf(s, which);
-    else s.fog = Clamp(RoundTo(s.fog, 5.0f) + 5.0f * direction, 0.0f, 100.0f);
+    else {
+        float& value = *SliderOf(s, which).value;
+        value = Clamp(RoundTo(value, 5.0f) + 5.0f * direction, 0.0f, 100.0f);
+    }
 }
 
 constexpr uint32_t kBackground = 0xf0201711u, kAccent = 0xff68cce8u, kWhite = 0xffffffffu, kMuted = 0xffb0b0b0u, kTrack = 0xff40342cu,
@@ -808,7 +805,8 @@ void Frame() {
     // Where the keys act: ToggleDeshrouded while playing (the panel is only ever open while playing), OpenMenu while playing
     // with the menu available, the Menu* keys in the panel; never while typing. The pad filter and the window procedure
     // keep a key from the game only there (the 250 ms lapse: the UI pass stopped, the game left play).
-    const bool toggleHere = (playing || OnHdMap()) && !typing, openHere = playing && !typing && canDraw;
+    const bool onMap = OnMap(); // (the menu opens over the World Map too: the map Shroud slider can be set while looking)
+    const bool toggleHere = (playing || onMap) && !typing, openHere = (playing || onMap) && !typing && canDraw;
     toggleKeysUntil = toggleHere ? now + 250 : 0;
     openKeysUntil = openHere ? now + 250 : 0;
     // the keyboard: one action per key press, the most exact chord's (F7 toggles, Alt+F7 opens, F7 while sprinting toggles)
@@ -839,7 +837,7 @@ void Frame() {
         if (!g_ini.empty() && DeleteFileW((dir + L"song-test.request").c_str())) song::Sing(dir); // (dev: plays the song now)
         if (!g_ini.empty() && GetFileAttributesW((dir + L"menu-open.request").c_str()) != INVALID_FILE_ATTRIBUTES) {
             DeleteFileW((dir + L"menu-open.request").c_str());
-            if (canDraw && playing && !open) {
+            if (canDraw && (playing || onMap) && !open) {
                 devHold = true;
                 open = true; // (Open() takes the mouse, which needs focus)
                 padShown = true;
@@ -856,7 +854,7 @@ void Frame() {
 #endif
     // the game opened a screen of its own (the backpack, the map, a dialog): the panel gives way
     // (not on focus loss: Alt-Tab away and back finds the panel as it was; meanwhile it takes no input, see focused)
-    if (open && (!canDraw || !playing)) Close();
+    if (open && (!canDraw || !(playing || onMap))) Close();
 
     if (open && capture.load()) KeepMouse();
     panelKeysUntil = open && !typing ? now + 250 : 0; // (the window procedure keeps a Menu* key from the game only then)
