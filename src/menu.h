@@ -547,11 +547,11 @@ void LineAt(float x, float y, float w, float h, const std::string& value, uint8_
 }
 
 // ---- the rows ----------------------------------------------------------------------------------------------------
-enum Row { RowEnabled, RowFog, RowUnlimited, RowDeadly, RowTravel, RowCount };
-constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::ShroudFog, text::Unlimited, text::AlsoDeadly, text::FastTravel};
+enum Row { RowEnabled, RowMapOnly, RowFog, RowUnlimited, RowDeadly, RowTravel, RowCount };
+constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::MapOnly, text::ShroudFog, text::Unlimited, text::AlsoDeadly, text::FastTravel};
 bool IsSwitch(int which) { return which != RowFog; }
 bool& SwitchOf(Settings& s, int which) {
-    return which == RowEnabled ? s.enabled : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
+    return which == RowEnabled ? s.enabled : which == RowMapOnly ? s.mapOnly : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
 }
 
 // A slider row: its range, the setting it moves, the step a drag rounds to, and the value as shown.
@@ -577,7 +577,8 @@ float Clamp(float v, float low, float high) { return v < low ? low : v > high ? 
 float RoundTo(float v, float step) { return floorf(v / step + 0.5f) * step; }
 
 bool Same(const Settings& a, const Settings& b) {
-    return a.enabled == b.enabled && a.fog == b.fog && a.unlimited == b.unlimited && a.deadly == b.deadly;
+    return a.enabled == b.enabled && a.fog == b.fog && a.unlimited == b.unlimited && a.deadly == b.deadly && a.travel == b.travel &&
+           a.mapOnly == b.mapOnly;
 }
 
 // One controller step on a row.

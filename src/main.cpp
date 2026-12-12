@@ -30,7 +30,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.0.0";
+constexpr char kVersion[] = "1.0.1";
 
 // ---- settings -------------------------------------------------------------------------------------------------
 struct Settings {
@@ -39,7 +39,10 @@ struct Settings {
     bool unlimited = true;  // the Shroud timer never runs down
     bool deadly = false;    // ... in deadly Shroud too (needs unlimited)
     bool travel = true;     // fast travel works in the Shroud (and the map's "not possible" banner is gone)
+    bool mapOnly = false;   // only the map (The Worst Map Mod's HD Map) loses the Shroud; the world stays as in the game
 };
+// Deshrouded acts in the world (fog, clouds, timer, fast travel): on, and not set to the map only.
+inline bool InWorld(const Settings& s) { return s.enabled && !s.mapOnly; }
 
 bool g_noFun = false; // [Deshrouded] NoFun: jokes and surprises off
 SRWLOCK g_settingsLock = SRWLOCK_INIT;
@@ -100,6 +103,7 @@ void ReadSettings() {
     s.unlimited = ReadSwitch(L"UnlimitedTime", s.unlimited);
     s.deadly = ReadSwitch(L"AlsoInDeadlyShroud", s.deadly);
     s.travel = ReadSwitch(L"FastTravelInShroud", s.travel);
+    s.mapOnly = ReadSwitch(L"MapOnly", s.mapOnly);
     AcquireSRWLockExclusive(&g_settingsLock);
     g_settings = s;
     ReleaseSRWLockExclusive(&g_settingsLock);
@@ -127,6 +131,7 @@ void WriteSettings() {
     wcscpy_s(text, s.unlimited ? L"true" : L"false"), put(L"UnlimitedTime");
     wcscpy_s(text, s.deadly ? L"true" : L"false"), put(L"AlsoInDeadlyShroud");
     wcscpy_s(text, s.travel ? L"true" : L"false"), put(L"FastTravelInShroud");
+    wcscpy_s(text, s.mapOnly ? L"true" : L"false"), put(L"MapOnly");
 }
 
 // The ini is watched on a thread of its own (a slow disk must not stall a frame): a saved change shows within a second.
@@ -211,9 +216,9 @@ void HookGate(const GreeneyeHost* host) {
 }
 
 void ApplyTimer(const Settings& s) {
-    const bool on = s.enabled && s.unlimited && !g_off.load();
+    const bool on = InWorld(s) && s.unlimited && !g_off.load();
     timer::Set(on, on && s.deadly);
-    g_travelFree.store(s.enabled && s.travel && !g_off.load() && g_nextGate, std::memory_order_relaxed);
+    g_travelFree.store(InWorld(s) && s.travel && !g_off.load() && g_nextGate, std::memory_order_relaxed);
 }
 
 // Once a frame from the in-game UI pass (menu.h), on the game's thread: the timer as set, the fog a few times a second.
@@ -230,7 +235,7 @@ void OpenShared() {
 }
 void PublishShared(const Settings& s) {
     if (!g_shared) return;
-    const uint8_t on = s.enabled ? 1 : 0, fog = uint8_t(s.fog + 0.5f), unlimited = s.enabled && s.unlimited, deadly = s.enabled && s.unlimited && s.deadly;
+    const uint8_t on = s.enabled ? 1 : 0, fog = uint8_t(s.fog + 0.5f), unlimited = InWorld(s) && s.unlimited, deadly = InWorld(s) && s.unlimited && s.deadly;
     if (g_shared->magic == 0x31485344 && g_shared->on == on && g_shared->fogPercent == fog && g_shared->unlimited == unlimited && g_shared->deadlyToo == deadly) return;
     g_shared->on = on, g_shared->fogPercent = fog, g_shared->unlimited = unlimited, g_shared->deadlyToo = deadly;
     ++g_shared->sequence;
@@ -249,14 +254,14 @@ void ModTick() {
     const Settings s = g_settings;
     ReleaseSRWLockShared(&g_settingsLock);
     ApplyTimer(s);
-    g_showInfinity.store(s.enabled && s.unlimited && R.timer, std::memory_order_relaxed);
+    g_showInfinity.store(InWorld(s) && s.unlimited && R.timer, std::memory_order_relaxed);
     PublishShared(s);
-    roots::want.store(s.enabled && s.fog <= 50.0f && !g_off.load(), std::memory_order_relaxed); // (the cloud goes at half fog or less)
+    roots::want.store(InWorld(s) && s.fog <= 50.0f && !g_off.load(), std::memory_order_relaxed); // (the cloud goes at half fog or less)
     static ULONGLONG next = 0;
     const ULONGLONG now = GetTickCount64();
     if (now < next) return;
     next = now + 200;
-    fog::Tick(UiClientForTick() != nullptr, s.enabled ? s.fog / 100.0f : 1.0f);
+    fog::Tick(UiClientForTick() != nullptr, InWorld(s) ? s.fog / 100.0f : 1.0f);
 }
 
 #include "menu.h"
@@ -325,8 +330,8 @@ GREENEYE_MOD_START {
         ReleaseSRWLockShared(&g_settingsLock);
         ApplyTimer(s);
         Log("%s started on the server: unlimited time in the Shroud %s%s, fast travel in the Shroud %s", kVersion,
-            s.enabled && s.unlimited ? "on" : "off", s.enabled && s.unlimited && s.deadly ? ", deadly Shroud too" : "",
-            s.enabled && s.travel && g_nextGate ? "on" : "off");
+            InWorld(s) && s.unlimited ? "on" : "off", InWorld(s) && s.unlimited && s.deadly ? ", deadly Shroud too" : "",
+            InWorld(s) && s.travel && g_nextGate ? "on" : "off");
         return true;
     }
 

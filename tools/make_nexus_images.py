@@ -148,6 +148,26 @@ def ruins():
     save(im, "05-in-the-shroud.jpg")
 
 
+def minimap():
+    """The minimap (The Worst Map Mod with its HD Map add-on), 2026-12-11 at X3996 Z3572 in the Shroud at night: 10 with
+    Deshrouded off, 09 with Deshrouded on and MapOnly=true (the world keeps its fog, the minimap loses the Shroud)."""
+    box = (1990, 290, 2540, 900)
+    cells = []
+    for name, title, sub in (("10-minimap-off", "Minimap, Deshrouded off", "the Shroud covers the ground"),
+                             ("09-minimap-maponly", "Deshrouded on", "the ground under the Shroud")):
+        c = load(name, box)
+        c = c.resize((int(c.width * 1.6), int(c.height * 1.6)), Image.LANCZOS)
+        callout(c, 30, c.height - 150, title, sub, size=36)
+        cells.append(c)
+    gap = 6
+    im = Image.new("RGBA", (cells[0].width * 2 + gap, cells[0].height), GOLD + (255,))
+    im.paste(cells[0], (0, 0)); im.paste(cells[1], (cells[0].width + gap, 0))
+    wordmark(im, x=im.width - 515, y=24)
+    callout(im, 40, 24, "With The Worst Map Mod + HD Map", "\"Only on the map\": the world keeps its Shroud", size=32)
+    frame(im)
+    save(im, "06-minimap.jpg")
+
+
 def header_and_card():
     b = Image.open(BANNER).convert("RGB")
     hh = int(372 * b.width / 1300)
@@ -165,4 +185,5 @@ if __name__ == "__main__":
                  "03-hd-map.jpg", size=30, wm_right=True)
     menu()
     ruins()
+    minimap()
     header_and_card()

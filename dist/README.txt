@@ -1,4 +1,4 @@
-Deshrouded 1.0.0 for Enshrouded
+Deshrouded 1.0.1 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time
@@ -16,8 +16,10 @@ How to use it
    Fast Travel in the Shroud. Use it with the mouse. Esc or Close when you are done.
    Controller: hold LB and press D-pad Right; D-pad Up and Down move through the menu, Left and
    Right change the setting, B closes.
-4. With the HD map add-on of The Worst Map Mod, the world map shows no Shroud while Deshrouded
-   is on, and F7 works with the map open.
+4. With The Worst Map Mod and its HD Map add-on, the World Map and the minimap show no Shroud
+   while Deshrouded is on, and F7 works with the map open.
+5. Only on the map (menu switch, MapOnly in the settings): the World Map and minimap lose the
+   Shroud, while the world keeps its fog, timer and fast travel rule as in the game.
 
 Install
 -------
@@ -59,6 +61,7 @@ same file.
   UnlimitedTime        true: the Shroud timer never runs down
   AlsoInDeadlyShroud   false: the same in deadly Shroud
   FastTravelInShroud   true
+  MapOnly              false: only the map and minimap lose the Shroud
   [Keys]               ToggleDeshrouded=F7, OpenMenu=Alt+F7 and the controller buttons
   [Menu] Language      auto (the game's), or one of the 15 languages
 
