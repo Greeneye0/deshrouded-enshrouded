@@ -30,7 +30,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.0.2";
+constexpr char kVersion[] = "1.0.3";
 
 // ---- settings -------------------------------------------------------------------------------------------------
 struct Settings {
@@ -42,6 +42,9 @@ struct Settings {
     bool travel = true;     // fast travel works in the Shroud (and the map's "not possible" banner is gone)
     bool mapOnly = false;   // only the map (The Worst Map Mod's HD Map) loses the Shroud; the world stays as in the game
 };
+// Shroud Fog: tenths under 2%, whole percents above (see menu.h's ShowValue for why)
+float FogRound(float v) { return v < 1.95f ? floorf(v * 10.0f + 0.5f) / 10.0f : floorf(v + 0.5f); }
+
 // Deshrouded acts in the world (fog, clouds, timer, fast travel): on, and not set to the map only.
 inline bool InWorld(const Settings& s) { return s.enabled && !s.mapOnly; }
 
@@ -100,7 +103,7 @@ void ReadSettings() {
     Settings s;
     s.enabled = ReadSwitch(L"Enabled", s.enabled);
     g_noFun = ReadSwitch(L"NoFun", false);
-    s.fog = ReadFloat(L"ShroudFog", s.fog, 0.0f, 100.0f);
+    s.fog = FogRound(ReadFloat(L"ShroudFog", s.fog, 0.0f, 100.0f)); // (tenths under 2%)
     s.unlimited = ReadSwitch(L"UnlimitedTime", s.unlimited);
     s.deadly = ReadSwitch(L"AlsoInDeadlyShroud", s.deadly);
     s.travel = ReadSwitch(L"FastTravelInShroud", s.travel);
@@ -129,7 +132,10 @@ void WriteSettings() {
     wchar_t text[64];
     auto put = [&](const wchar_t* key) { WritePrivateProfileStringW(L"Deshrouded", key, text, g_ini.c_str()); };
     wcscpy_s(text, s.enabled ? L"true" : L"false"), put(L"Enabled");
-    swprintf_s(text, L"%.0f", s.fog), put(L"ShroudFog");
+    const float fog = FogRound(s.fog);
+    if (fog != floorf(fog)) swprintf_s(text, L"%.1f", fog);
+    else swprintf_s(text, L"%.0f", fog);
+    put(L"ShroudFog");
     wcscpy_s(text, s.unlimited ? L"true" : L"false"), put(L"UnlimitedTime");
     wcscpy_s(text, s.deadly ? L"true" : L"false"), put(L"AlsoInDeadlyShroud");
     wcscpy_s(text, s.travel ? L"true" : L"false"), put(L"FastTravelInShroud");
@@ -228,6 +234,7 @@ void ApplyTimer(const Settings& s) {
 // The state for other mods (shared_state.h): created at start on the client, zeroed and closed on a hot reload.
 HANDLE g_sharedFile = nullptr;
 DeshroudedShared* g_shared = nullptr;
+uint8_t g_mapAskSeen = 0;
 void OpenShared() {
     if (g_shared) return;
     wchar_t name[64];
@@ -235,10 +242,25 @@ void OpenShared() {
     g_sharedFile = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(DeshroudedShared), name);
     if (g_sharedFile) g_shared = static_cast<DeshroudedShared*>(MapViewOfFile(g_sharedFile, FILE_MAP_WRITE, 0, 0, sizeof(DeshroudedShared)));
     if (!g_shared && g_sharedFile) CloseHandle(g_sharedFile), g_sharedFile = nullptr;
+    g_mapAskSeen = g_shared ? g_shared->mapAskCount : 0; // (the map may keep the block alive across a reload: no old request)
+}
+// The map mod's Settings row "Shroud on the Map" moves this mod's slider while it is on (shared_state.h mapAsk): taken
+// into the settings and the ini like a change in the menu.
+void TakeMapRequest() {
+    if (!g_shared || g_shared->mapAskCount == g_mapAskSeen) return;
+    g_mapAskSeen = g_shared->mapAskCount;
+    const float want = float(g_shared->mapAsk > 100 ? 100 : g_shared->mapAsk);
+    AcquireSRWLockShared(&g_settingsLock);
+    Settings s = g_settings;
+    ReleaseSRWLockShared(&g_settingsLock);
+    if (s.mapShroud == want) return;
+    s.mapShroud = want;
+    SaveSettings(s);
+    Log("the map's Settings set Shroud on the map to %.0f%%", want);
 }
 void PublishShared(const Settings& s) {
     if (!g_shared) return;
-    const uint8_t on = s.enabled ? 1 : 0, fog = uint8_t(s.fog + 0.5f), unlimited = InWorld(s) && s.unlimited, deadly = InWorld(s) && s.unlimited && s.deadly;
+    const uint8_t on = s.enabled ? 1 : 0, fog = uint8_t(s.fog > 0.0f && s.fog < 1.0f ? 1 : s.fog + 0.5f), unlimited = InWorld(s) && s.unlimited, deadly = InWorld(s) && s.unlimited && s.deadly;
     const uint8_t mapShroud = uint8_t(s.mapShroud + 0.5f);
     if (g_shared->magic == 0x31485344 && g_shared->on == on && g_shared->fogPercent == fog && g_shared->unlimited == unlimited && g_shared->deadlyToo == deadly &&
         g_shared->mapShroud == mapShroud)
@@ -256,6 +278,7 @@ std::atomic<bool> g_showInfinity{false}; // the Shroud timer is kept full: its H
 void* UiClientForTick();
 void ModTick() {
     StartWatch();
+    TakeMapRequest();
     AcquireSRWLockShared(&g_settingsLock);
     const Settings s = g_settings;
     ReleaseSRWLockShared(&g_settingsLock);

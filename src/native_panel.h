@@ -201,6 +201,7 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
     if (hints && *hints >= 8) *hints = 0; // left over (any source): dropped once half full
     const uint8_t hintsBefore = hints ? *hints : 0;
     char number[32];
+    int clickedValue = -1; // a slider's value clicked: its typed field opens
     for (int i = 0; i < RowCount; ++i) {
         const float top = y + kTitle + i * (kRow + kGap), rowX = x + kRowX;
         const bool hover = pointer.In(rowX, top, kRowW, kRow);
@@ -221,21 +222,29 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
             const float low = spec.low, high = spec.high;
             float& value = *spec.value;
             const float left = rowX + kRowW * (1.0f - kSliderFactor) + kStartInset, right = rowX + kRowW - kEndGap - kValueCol - 3.0f;
-            if (pointer.pressed && pointer.In(left - 10, top, right - left + 20, kRow)) dragging = i;
+            const float column = rowX + kRowW - kEndGap - kValueCol; // the value's column (click it to type a value)
+            if (pointer.pressed && pointer.In(left - 10, top, right - left + 16, kRow)) dragging = i;
+            if (pointer.pressed && pointer.In(right + 6, top, rowX + kRowW - right - 6, kRow)) clickedValue = i;
             if (dragging == i && pointer.have && right > left)
-                value = Clamp(RoundTo(low + (high - low) * Clamp((pointer.x - left) / (right - left), 0, 1), spec.round), low, high);
+                value = Clamp(ValueOf(i, Clamp((pointer.x - left) / (right - left), 0, 1)), low, high);
             uint8_t* config = sliderRows[i];
             ShowValue(number, sizeof(number), i, value);
-            SliderRow(config, words[kRowNames[i]], low, high, number);
-            float shown = value;
+            // the game's slider gets the bar position (0..1): the fog row's bar is on BarOf's square-root scale
+            SliderRow(config, words[kRowNames[i]], 0.0f, 1.0f, number);
+            float shown = Clamp(BarOf(i, value), 0, 1);
             int state = 0;
             {
                 Box box(rowX, top, kSliderW, kRow);
                 slider(config, &shown, &state);
             }
-            Styled(rowX + kRowW - kEndGap - kValueCol, top + 14, kValueCol, kRow - 20, number, bundle, styleAt, Right);
+            if (editRow.load() == i) { // the field: a dark box with a light line under it, as a text box (the highlight was too bright)
+                Rect(column - 8, top + 7, kValueCol + 16, kRow - 14, 0xf00c0907u);
+                Rect(column - 8, top + kRow - 9, kValueCol + 16, 2, 0xffd8d0c0u);
+            }
+            Styled(column, top + 14, kValueCol, kRow - 20, ValueText(i, number), bundle, styleAt, Right);
         }
     }
+    EditClicks(s, pointer.pressed, clickedValue);
     {
         // the game keeps its own focus on the last focusable widget drawn (lit white whatever the cursor is on): one more
         // selector, empty and off the screen, takes it, so only the panel's own hover and pad mark show

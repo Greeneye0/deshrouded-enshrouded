@@ -209,6 +209,7 @@ void Resolve(layout::Table& t)
     R.roots = t.On("roots");
     t.Declare("keys", "the hotkeys");
     t.Declare("typing", "hotkeys pause while typing");
+    t.Declare("maptab", "the hotkeys on the map tab of the tabbed menu");
     t.Declare("menu", "the menu");
     t.Declare("words", "the game's own words in the menu");
     t.Declare("native", "the game's Settings widgets in the menu");
@@ -238,6 +239,20 @@ void Resolve(layout::Table& t)
     t.Check("ui.hudScreen.InGame", playing > 0 && playing <= 64, "InGame out of range");
     const uint64_t map = t.Enum("ui.hudScreen.Map", "keys", "keen::HudScreenType", "Map");
     R.screenMap = map > 0 && map <= 64 ? int(map) : -1;
+    // the tabbed menu (I, M, J, B, N, or the controller's menu) keeps the screen it was opened on while showing another
+    // tab: the map opened from there is not screen Map. Its tab byte in the UI owner tells (the switch Find reads; 2 =
+    // Journal, 6 = Skills)
+    auto screen = [&](const char* id, const char* member) {
+        const uint64_t v = t.Enum(id, "maptab", "keen::HudScreenType", member);
+        return v > 0 && v <= 64 ? int(v) : -1;
+    };
+    R.screenMenu = screen("ui.hudScreen.InGameMenu", "InGameMenu");
+    R.screenJournal = screen("ui.hudScreen.Journal", "Journal");
+    R.screenCharacter = screen("ui.hudScreen.Character", "Character");
+    R.screenBackpack = screen("ui.hudScreen.Backpack", "Backpack");
+    R.menuTab = t.Code1("ui.owner.menuTab", "maptab",
+                        "48 C7 85 ?? ?? ?? ?? 04 00 00 00 49 8D ?? ?? ?? ?? ?? B9 ?? ?? ?? ?? 48 0F 45 C8 0F B6 01 83 F8 06 0F 87", 14, 4, 1,
+                        0x100000);
     // the game's text editor sets this byte of the UI owner while a field has the keyboard (0x2fe70 up to 11-04)
     R.textInput = t.Code("ui.owner.textInput", "typing", "8D 83 ?? ?? ?? ?? 0F 10 81 ?? ?? ?? ??", 2, "8D 81 ?? ?? ?? ?? 48 0F 45 D0 40 38 32", 2);
     R.rootBundle = t.Fixed("ui.root.bundle", "menu", 0xc8, "G + 0xc8 = keen::FbUiBundle; no code site found yet");
@@ -333,6 +348,8 @@ void Resolve(layout::Table& t)
 
     R.hotkeys = t.On("keys");
     R.typing = t.On("typing");
+    t.Requires("maptab", "keys");
+    R.maptab = t.On("maptab");
     t.Requires("menu", "keys");
     R.menu = t.On("menu");
     R.words = t.On("words");

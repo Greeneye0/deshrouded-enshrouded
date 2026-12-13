@@ -1,4 +1,4 @@
-Deshrouded 1.0.2 for Enshrouded
+Deshrouded 1.0.3 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time
@@ -14,8 +14,9 @@ How to use it
 3. Alt+F7 opens the Deshrouded menu (in the world or over the World Map): the switch, Only on
    the map, the Shroud fog slider (100% = the game's own fog, 0% = none), Shroud on the map,
    Unlimited time in the Shroud, Also in deadly Shroud (off by default) and
-   Fast Travel in the Shroud. Use it with the mouse. Esc or Close when you are done.
-   Controller: hold LT and press X for the menu (LT and Y switch Deshrouded on or off);
+   Fast Travel in the Shroud. Use it with the mouse. Click a slider's percentage to type a value
+   (Enter sets it, Esc leaves it). Esc or Close when you are done.
+   Controller: hold the left stick in and press B for the menu (left stick and Y switch Deshrouded on or off);
    D-pad Up and Down move through the menu, Left and Right change the setting, B closes.
 4. With The Worst Map Mod and its HD Map add-on, the World Map and the minimap show no Shroud
    while Deshrouded is on, and F7 works with the map open. The Shroud on the map slider brings
@@ -59,13 +60,15 @@ greeneye\deshrouded\deshrouded.ini (made on the first start), each setting expla
 file. Changes apply within a second of saving it, and the menu writes what you change into the
 same file.
   Enabled              everything on or off (F7)
-  ShroudFog            30: percent of the game's fog; 50 or less also hides the Root clouds
+  ShroudFog            30: percent of the game's fog; 50 or less also hides the Root clouds;
+                       tenths under 2% (0.5 and so on)
   UnlimitedTime        true: the Shroud timer never runs down
   AlsoInDeadlyShroud   false: the same in deadly Shroud
   FastTravelInShroud   true
   MapOnly              false: only the map and minimap lose the Shroud
   MapShroud            0: percent of the Shroud the HD map and minimap still show
-  [Keys]               ToggleDeshrouded=F7, Pad:LT+Y and OpenMenu=Alt+F7, Pad:LT+X
+                       (The Worst Map Mod 1.3.69's Settings > Shroud on the Map changes it too)
+  [Keys]               ToggleDeshrouded=F7, Pad:LS+Y and OpenMenu=Alt+F7, Pad:LS+B
   [Menu] Language      auto (the game's), or one of the 15 languages
 
 Updates

@@ -16,16 +16,16 @@
 
 The Shroud hides half of Embervale behind a thick fog and a timer that counts down to your death. Deshrouded lets you decide how much of that you want.
 [list]
-[*][b]Shroud fog slider.[/b] From the game's own fog (100%) down to none at all (0%), and anything in between. Only the look changes: the Shroud's enemies and loot stay as they are.[/*]
+[*][b]Shroud fog slider.[/b] From the game's own fog (100%) down to none at all (0%), and anything in between, in tenths of a percent at the low end. Only the look changes: the Shroud's enemies and loot stay as they are.[/*]
 [*][b]Shroud Roots in plain sight.[/b] At 50% fog or less, the purple cloud around every Shroud Root and the blue haze of the small Shroud growths are hidden, so you can see what you're walking into. Killing a Root works as always.[/*]
 [*][b]Unlimited time in the Shroud.[/b] The Shroud timer never runs down, so the Shroud never hurts you. The timer shows ∞.[/*]
 [*][b]Also in deadly Shroud[/b], if you want it (off by default): the red Shroud above your Flame level, which normally kills within seconds.[/*]
 [*][b]Fast travel in the Shroud.[/b] The "Fast travel is not possible while in the Shroud" message is gone, and you can travel from the map or a Flame Altar as anywhere else. Falling and being under water still block it, as in the game.[/*]
-[*][b]F7 turns everything on or off[/b], for a look at the real Shroud now and then. [b]Alt+F7 opens a small menu[/b], drawn with the game's own interface, in the world or over the World Map: the switch, Only on the map, the fog slider, Shroud on the map and the three options above. Use it with the mouse or a controller; Esc or Close when you are done.[/*]
+[*][b]F7 turns everything on or off[/b], for a look at the real Shroud now and then. [b]Alt+F7 opens a small menu[/b], drawn with the game's own interface, in the world or over the World Map: the switch, Only on the map, the fog slider, Shroud on the map and the three options above. Use it with the mouse or a controller, or click a slider's percentage and type the value; Esc or Close when you are done.[/*]
 [*][b]A clear HD map and minimap.[/b] With [url=https://www.nexusmods.com/enshrouded/mods/220]The Worst Map Mod[/url] and its HD Map add-on, the World Map and the minimap draw no Shroud while Deshrouded is on, and F7 works with the map open. The Shroud on the map slider brings back as much of the map's Shroud as you like.[/*]
 [*][b]Only on the map[/b], if you like the Shroud as it is: the World Map and minimap lose the Shroud, while the world keeps its fog, timer and fast travel rule as in the game.[/*]
 [*][b]In your language:[/b] the menu follows the game's language setting, in all 15 languages Enshrouded supports.[/*]
-[*][b]Controller support:[/b] hold LT and press Y to switch Deshrouded on or off, or LT and X for the menu (buttons none of my other mods use); D-pad Up and Down move through it, Left and Right change the setting, B closes.[/*]
+[*][b]Controller support:[/b] hold the left stick in and press Y to switch Deshrouded on or off, or B for the menu (LT stays free for aiming, and none of my other mods use these); D-pad Up and Down move through it, Left and Right change the setting, B closes.[/*]
 [/list]
 [center][img]https://staticdelivery.nexusmods.com/mods/5811/images/518/518-1797037755-1594619463.jpg[/img]
 
@@ -86,13 +86,13 @@ The full guide is [i]greeneye\linux\LINUX.txt[/i] in the download: Lutris, plain
 The menu covers everything. The same settings are in [i]greeneye\deshrouded\deshrouded.ini[/i], each explained in the file. Changes apply within a second of saving it; no restart needed. What you change in the menu is written to the same file.
 [list]
 [*][b]Enabled[/b] = true: everything on, or the game as it is. F7 switches it.[/*]
-[*][b]ShroudFog[/b] = 30: how much of the Shroud's fog to show, in percent of the game's own. At 50 or less the Shroud Root clouds are hidden too.[/*]
+[*][b]ShroudFog[/b] = 30: how much of the Shroud's fog to show, in percent of the game's own. At 50 or less the Shroud Root clouds are hidden too. Under 2% it takes tenths, such as 0.5.[/*]
 [*][b]UnlimitedTime[/b] = true: the Shroud timer never runs down.[/*]
 [*][b]AlsoInDeadlyShroud[/b] = false: the same in deadly Shroud. Needs UnlimitedTime.[/*]
 [*][b]FastTravelInShroud[/b] = true: fast travel works in the Shroud.[/*]
 [*][b]MapOnly[/b] = false: only the World Map and minimap (with the HD Map add-on) lose the Shroud; the world stays as in the game.[/*]
-[*][b]MapShroud[/b] = 0: how much Shroud the HD Map and minimap still show while Deshrouded is on, in percent of the game's own. Deadly Shroud keeps its red tint.[/*]
-[*][b]ToggleDeshrouded[/b] = F7, Pad:LT+Y and [b]OpenMenu[/b] = Alt+F7, Pad:LT+X: the keys. Any key with Shift+, Ctrl+ or Alt+ in front; a controller button goes after a comma.[/*]
+[*][b]MapShroud[/b] = 0: how much Shroud the HD Map and minimap still show while Deshrouded is on, in percent of the game's own. Deadly Shroud keeps its red tint. The Worst Map Mod 1.3.69's own Settings (World Map > Shroud on the Map) change the same value while Deshrouded is on.[/*]
+[*][b]ToggleDeshrouded[/b] = F7, Pad:LS+Y and [b]OpenMenu[/b] = Alt+F7, Pad:LS+B: the keys. Any key with Shift+, Ctrl+ or Alt+ in front; a controller button goes after a comma.[/*]
 [*][b]Language[/b] = auto: the menu's language, if you want another than the game's.[/*]
 [/list]
 
@@ -157,6 +157,15 @@ They all run on the Greeneye Loader, so they install side by side.
 [size=4][b]Changelog[/b][/size]
 
 The last 10 versions, newest first.
+
+[b]1.0.3[/b]
+[list]
+[*]F7 and Alt+F7 now also work on the map opened from the game's menu (the controller's way in); 1.0.2 only knew the map opened with M. Reported by IsaacOscar.[/*]
+[*]Controller: hold the left stick in and press Y to switch Deshrouded on or off, or B for the menu. 1.0.2's LT + Y and LT + X took buttons from aiming (LT + X shoots a bow in the game's Preset A); a settings file still holding those is moved to the new ones. Reported by IsaacOscar.[/*]
+[*]Shroud on the map can also be set from The Worst Map Mod's Settings (1.3.69: World Map > Shroud on the Map); both menus move the same value. Suggested by IsaacOscar.[/*]
+[*]Shroud fog slider: finer at the low end, where the difference shows. Below 1% it goes in tenths (0.1 to 0.9%), and the bar gives the low values more room. Fog builds up over distance, so 1% still left a long view hazy. You can also click the percentage and type a value. Suggested by FWSWBN.[/*]
+[*]The fog slider works again when a Kiln mod or data pack changes how the Shroud fog looks: Deshrouded looked for the game's fog by its original values and found nothing once they were changed, so the slider changed only the map. Reported by FWSWBN.[/*]
+[/list]
 
 [b]1.0.2[/b]
 [list]

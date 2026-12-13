@@ -26,7 +26,9 @@ struct Layout {
     uint64_t rootOwner, ownerClient;   // G -> UI owner; *(owner) + ownerClient = the UI client
     uint64_t uiScreen, textInput, rootBundle;
     int screenPlaying;                 // keen::HudScreenType InGame
-    int screenMap;                     // keen::HudScreenType Map (F7 also works there when the HD map add-on is in)
+    int screenMap;                     // keen::HudScreenType Map (F7 and the menu also work there)
+    int screenMenu, screenJournal, screenCharacter, screenBackpack; // the tabbed menu's screens (each can show the map tab)
+    uint64_t menuTab;                  // UI owner + menuTab = the tabbed menu's tab byte (0: not found)
 
     // ---- the panel: own drawing (UI calls + bundle fields) ----
     uint8_t *uiBegin, *uiEnd, *uiSetSize, *uiBeginLayer, *uiEndLayer, *uiNamed, *uiOpaque, *uiBeginLabel, *uiEndLabel, *uiDraw, *uiLoca;
@@ -43,7 +45,7 @@ struct Layout {
     uint32_t textFormat;
 
     // ---- features: true when every value they need was found ----
-    bool timer, timerDeadly, travel, roots, infinity, hotkeys, typing, menu, native, words, frame, button;
+    bool timer, timerDeadly, travel, roots, infinity, hotkeys, typing, maptab, menu, native, words, frame, button;
 };
 
 extern Layout R;

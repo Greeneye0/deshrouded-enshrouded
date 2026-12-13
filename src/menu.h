@@ -93,9 +93,28 @@ int Screen() {
     uint8_t screen = 0;
     return client && kUiScreen && Peek(client, kUiScreen, screen) ? screen : -1;
 }
-// The world map is shown: F7 works there too (with the HD map add-on it shows the map with or without the Shroud). Up to
-// 1.0.1 only once the add-on's hdworld.pak was found on disk, which missed some installs (a Nexus bug report, 2026-12-12).
-bool OnMap() { return R.screenMap > 0 && Screen() == R.screenMap; }
+// The tabbed menu's tab byte in the UI owner, *(G + 0xd0) + R.menuTab (the switch Find reads: 2 Journal, 6 Skills), -1
+// when unreadable. The tabbed menu keeps the screen it was opened on (InGameMenu from the controller's menu button,
+// Backpack from B, ...) while it shows another tab, so the map shown there is not screen Map.
+constexpr uint8_t kMapTab = 1;
+int MenuTab() {
+    void* owner = nullptr;
+    uint8_t tab = 0;
+    return R.maptab && R.menuTab && R.menuTab < 0x100000 && root && *root && Peek(*root, R.rootOwner, owner) && owner &&
+                   Peek(owner, size_t(R.menuTab), tab)
+               ? tab
+               : -1;
+}
+// The world map is shown: F7 and the menu work there too (with the HD map add-on it shows the map with or without the
+// Shroud). Up to 1.0.1 only once the add-on's hdworld.pak was found on disk; 1.0.2 only on screen Map, which missed the
+// map opened from the controller's menu (Nexus bug reports, 2026-12-12).
+bool OnMap() {
+    const int shown = Screen();
+    if (shown <= 0) return false;
+    if (shown == R.screenMap) return true;
+    const bool tabbed = shown == R.screenMenu || shown == R.screenJournal || shown == R.screenCharacter || shown == R.screenBackpack;
+    return tabbed && MenuTab() == kMapTab;
+}
 
 bool Playing() {
     const int shown = Screen();
@@ -133,14 +152,16 @@ std::atomic<ULONGLONG> openKeysUntil{0};   // OpenMenu acts (that, and the menu 
 std::atomic<ULONGLONG> panelKeysUntil{0};  // the Menu* keys act (the panel is open, nothing typed)
 
 // Alt+F7, as Radiance's Alt+F8: Alt is not the game's, so F7 is the on/off key and Alt+F7 only the menu. On a controller
-// hold LT and press X (the menu) or Y (on/off): up to 1.0.1 the menu was LB + Right, which is also The Worst Map Mod's
-// Toggle Minimap in play, and every LB + face/D-pad chord is another Greeneye mod's (Find LB+X, Town Portals LB+Y, the
-// map's glow LB+A, Auto Loot LB+B, the map LB+Up/Down/Right, Radiance LB+Left). LT + a face button is used by no
-// released mod in play or on the World Map (the map's LT ones are its dev live view; LT + D-pad are its floors and
-// presets, LT+RT Embervale Teleport). A file that still holds an old default exactly is moved to the new one; any other
-// value is the player's own and stays.
-constexpr char kOpenMenuDefault[] = "Alt+F7, Pad:LT+X", kOpenMenuOldDefault[] = "Alt+F7, Pad:LB+Right";
-constexpr char kToggleDefault[] = "F7, Pad:LT+Y", kToggleOldDefault[] = "F7, NoPad";
+// hold the left stick in and press Y (on/off) or B (the menu): the left thumb holds the stick, the right one presses the
+// button, and a stick press is sprint at most. Up to 1.0.1 the menu was LB + Right (The Worst Map Mod's Toggle Minimap in
+// play; every LB + face/D-pad chord is another Greeneye mod's). 1.0.2 had LT + Y / LT + X, but LT is the game's aim and
+// LT + X shoots a bow in its Preset A (a Nexus report, 2026-12-12): any LT + face chord takes a combat button. LS + Y and
+// LS + B are no Greeneye mod's (Find's LS + X is on the World Map only). A file that still holds an old default exactly is
+// moved to the new one; any other value is the player's own and stays.
+constexpr char kOpenMenuDefault[] = "Alt+F7, Pad:LS+B";
+constexpr char kToggleDefault[] = "F7, Pad:LS+Y";
+constexpr const char* kOpenMenuOldDefaults[] = {"Alt+F7, Pad:LB+Right", "Alt+F7, Pad:LT+X"};
+constexpr const char* kToggleOldDefaults[] = {"F7, NoPad", "F7, Pad:LT+Y"};
 
 void LoadKeys() {
     if (g_ini.empty()) return;
@@ -151,10 +172,10 @@ void LoadKeys() {
         char was[128]{};
         GetPrivateProfileStringA("Keys", name, "", was, sizeof(was), ini);
         if (inp::Same(inp::Trim(was), old) && WritePrivateProfileStringA("Keys", name, now, ini))
-            Log("[Keys] %s: the old default %s is now %s (controller buttons no other Greeneye mod uses)", name, old, now);
+            Log("[Keys] %s: the old default %s is now %s (controller buttons neither the game's aim nor another Greeneye mod uses)", name, old, now);
     };
-    upgrade("ToggleDeshrouded", kToggleOldDefault, kToggleDefault);
-    upgrade("OpenMenu", kOpenMenuOldDefault, kOpenMenuDefault);
+    for (const char* old : kToggleOldDefaults) upgrade("ToggleDeshrouded", old, kToggleDefault);
+    for (const char* old : kOpenMenuOldDefaults) upgrade("OpenMenu", old, kOpenMenuDefault);
     keys.toggle = inp::ReadIniBinding(ini, "Keys", "ToggleDeshrouded", kToggleDefault, log);
     keys.open = inp::ReadIniBinding(ini, "Keys", "OpenMenu", kOpenMenuDefault, log);
     keys.up = inp::ReadIniBinding(ini, "Keys", "MenuUp", "NoKeys, Pad:Up", log);
@@ -292,14 +313,67 @@ std::atomic<uint32_t> rawUpOwed{0}, messageUpOwed{0};
 // open, nothing would close the panel, so the window procedure lets everything through again after a second.
 std::atomic<ULONGLONG> lastFrame{0};
 
+// Typing a value (FWSWBN, 2026-12-12: the slider is fiddly at the low end): a click on a slider's percentage makes it a
+// field. While it is open the keyboard is the field's, so the character stands still: the window procedure drops key
+// presses (raw input and key messages) and hands the panel digits, '.', Backspace, Delete, Enter and Esc. Releases go
+// on, as for the Menu* keys. Enter or a click elsewhere sets the value, Esc leaves it as it was.
+std::atomic<int> editRow{-1}; // the slider row being typed into, -1 none
+SRWLOCK typedLock = SRWLOCK_INIT;
+std::string typedKeys; // from the window procedure, taken once a frame
+char TypedChar(const RAWKEYBOARD& k) {
+    if (!(k.Flags & RI_KEY_E0) && k.MakeCode >= 0x47 && k.MakeCode <= 0x53) {
+        // the number pad by its scan codes (NumLock on or off): 7 8 9 - 4 5 6 + 1 2 3 0 .
+        static const char pad[] = "789-456+1230.";
+        const char c = pad[k.MakeCode - 0x47];
+        return c == '-' || c == '+' ? 0 : c;
+    }
+    const USHORT vk = k.VKey;
+    if (vk >= '0' && vk <= '9') return char(vk);
+    if (vk == VK_OEM_PERIOD || vk == VK_OEM_COMMA || vk == VK_DECIMAL) return '.'; // (a comma is a decimal point too)
+    if (vk == VK_BACK) return '\b';
+    if (vk == VK_DELETE) return 127;
+    if (vk == VK_RETURN) return '\r';
+    if (vk == VK_ESCAPE) return 27;
+    return 0;
+}
+
+// Keys whose press the field took: their release is kept from the game as well (Enter's release alone opened the chat,
+// which closed the panel). One set for raw input, one for the key messages, as the game hears both.
+std::atomic<uint64_t> takenRaw[4], takenMessage[4];
+void Take(std::atomic<uint64_t>* set, unsigned vk) { if (vk < 256) set[vk >> 6] |= 1ull << (vk & 63); }
+bool Release(std::atomic<uint64_t>* set, unsigned vk) { // (true: it was taken, and is not any more)
+    return vk < 256 && (set[vk >> 6].fetch_and(~(1ull << (vk & 63))) & (1ull << (vk & 63))) != 0;
+}
+bool AnyTaken() {
+    for (int i = 0; i < 4; ++i) if (takenRaw[i].load() | takenMessage[i].load()) return true;
+    return false;
+}
+
 std::atomic<int> rawMice{0}, absoluteMoves{0}; // (dev diagnostics)
 LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     const bool panel = capture.load(std::memory_order_relaxed) && GetTickCount64() - lastFrame.load(std::memory_order_relaxed) < 1000;
-    if (panel || escapeHeld.load(std::memory_order_relaxed)) {
+    const bool editing = panel && editRow.load(std::memory_order_relaxed) >= 0;
+    if (editing && (message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_CHAR || message == WM_SYSCHAR)) return 0;
+    if ((message == WM_KEYUP || message == WM_SYSKEYUP) && wp != VK_ESCAPE && Release(takenMessage, unsigned(wp))) return 0;
+    if (panel || escapeHeld.load(std::memory_order_relaxed) || AnyTaken()) {
         if (message == WM_INPUT) {
             RAWINPUT input{};
             UINT bytes = sizeof(input);
             if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &input, &bytes, sizeof(RAWINPUTHEADER)) != UINT(-1)) {
+                if (input.header.dwType == RIM_TYPEKEYBOARD && (input.data.keyboard.Flags & RI_KEY_BREAK) &&
+                    input.data.keyboard.VKey != VK_ESCAPE && Release(takenRaw, input.data.keyboard.VKey))
+                    return DefWindowProcW(hwnd, message, wp, lp); // the release of a press the field took
+                if (editing && input.header.dwType == RIM_TYPEKEYBOARD && !(input.data.keyboard.Flags & RI_KEY_BREAK)) {
+                    if (input.data.keyboard.VKey != VK_ESCAPE) Take(takenRaw, input.data.keyboard.VKey), Take(takenMessage, input.data.keyboard.VKey);
+                    if (const char c = TypedChar(input.data.keyboard)) {
+                        AcquireSRWLockExclusive(&typedLock);
+                        if (typedKeys.size() < 64) typedKeys += c;
+                        ReleaseSRWLockExclusive(&typedLock);
+                    }
+                    // an Esc that ends the typing is held to its release (below), as one that closes the panel
+                    if (input.data.keyboard.VKey == VK_ESCAPE) escapeHeld = true, escapeHeldSince = GetTickCount64();
+                    return DefWindowProcW(hwnd, message, wp, lp);
+                }
                 if (panel && input.header.dwType == RIM_TYPEMOUSE) {
                     const RAWMOUSE& mouse = input.data.mouse;
                     if (!(mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) mouseDx += mouse.lLastX, mouseDy += mouse.lLastY;
@@ -554,7 +628,18 @@ struct SliderSpec {
     float* value;
 };
 SliderSpec SliderOf(Settings& s, int which) { return {0.0f, 100.0f, 1.0f, which == RowMapShroud ? &s.mapShroud : &s.fog}; }
-void ShowValue(char* out, size_t size, int, float value) { sprintf_s(out, size, "%.0f%%", value); }
+// Shroud Fog under 2% in tenths: fog thickens with distance, so 1% still hazes a long view (about half of 200 m seen
+// through) and most of what can be seen changes between 0 and 1% (FWSWBN asked for 0.5%, 2026-12-12)
+// (FogRound is in main.cpp, before the settings are read)
+void ShowValue(char* out, size_t size, int, float value) {
+    const float r = FogRound(value);
+    if (r != floorf(r)) sprintf_s(out, size, "%.1f%%", r);
+    else sprintf_s(out, size, "%.0f%%", r);
+}
+// The Shroud Fog bar is drawn on a square-root scale, so its low end (where the change shows) gets room: 1% at a tenth of
+// the bar, 0.5% at 7%, 30% at 55%. The map's row stays straight.
+float BarOf(int which, float value) { return which == RowMapShroud ? value / 100.0f : sqrtf(value < 0 ? 0 : value / 100.0f); }
+float ValueOf(int which, float bar) { return which == RowMapShroud ? FogRound(bar * 100.0f) : FogRound(bar * bar * 100.0f); }
 
 bool open = false;
 bool devHold = false;       // dev: opened by menu-open.request, kept up without focus
@@ -580,8 +665,51 @@ void Step(Settings& s, int which, int direction) {
     if (IsSwitch(which)) SwitchOf(s, which) = !SwitchOf(s, which);
     else {
         float& value = *SliderOf(s, which).value;
-        value = Clamp(RoundTo(value, 5.0f) + 5.0f * direction, 0.0f, 100.0f);
+        if (which != RowMapShroud && (value < 1.0f - 0.05f || (value < 1.05f && direction < 0)))
+            value = Clamp(FogRound(value + 0.1f * direction), 0.0f, 100.0f); // tenths under 1%
+        else if (which != RowMapShroud && (value < 5.0f - 0.05f || (value < 5.05f && direction < 0)))
+            value = Clamp(FogRound(value) + 1.0f * direction, 0.0f, 100.0f); // whole steps to 5%
+        else
+            value = Clamp(RoundTo(value, 5.0f) + 5.0f * direction, 0.0f, 100.0f);
     }
+}
+
+// The typed value field (see editRow): what has been typed, on the game thread.
+std::string editText;
+void EndEdit(Settings& s, bool set) {
+    const int which = editRow.exchange(-1);
+    if (set && which >= 0 && !IsSwitch(which) && !editText.empty() && editText != ".") {
+        const float typed = Clamp(strtof(editText.c_str(), nullptr), 0.0f, 100.0f);
+        *SliderOf(s, which).value = which == RowMapShroud ? floorf(typed + 0.5f) : FogRound(typed);
+    }
+    editText.clear();
+}
+// The window procedure's keys for the field, once a frame.
+void TakeTyped(Settings& s) {
+    std::string keysNow;
+    AcquireSRWLockExclusive(&typedLock);
+    keysNow.swap(typedKeys);
+    ReleaseSRWLockExclusive(&typedLock);
+    for (const char c : keysNow) {
+        if (editRow.load() < 0) break;
+        if (c == 27) EndEdit(s, false);
+        else if (c == '\r') EndEdit(s, true);
+        else if (c == '\b') { if (!editText.empty()) editText.pop_back(); }
+        else if (c == 127) editText.clear();
+        else if (editText.size() < 5 && (c != '.' || editText.find('.') == std::string::npos)) editText += c;
+    }
+    if (editRow.load() >= 0) inp::NoteTyping(); // every mod's keyboard hotkeys rest while the field has the keyboard
+}
+// After a panel's rows: a click on a slider's value (clicked, -1 for none) opens its field; any other click sets the
+// open one.
+void EditClicks(Settings& s, const bool pressed, const int clicked) {
+    if (!pressed || (clicked >= 0 && clicked == editRow.load())) return;
+    if (editRow.load() >= 0) EndEdit(s, true);
+    if (clicked >= 0) editRow = clicked, dragging = -1;
+}
+// What a slider's value column shows: the typed text and a caret while it is the field.
+std::string ValueText(int which, const char* number) {
+    return which == editRow.load() ? editText + "_" : std::string(number);
 }
 
 constexpr uint32_t kBackground = 0xf0201711u, kAccent = 0xff68cce8u, kWhite = 0xffffffffu, kMuted = 0xffb0b0b0u, kTrack = 0xff40342cu,
@@ -603,6 +731,7 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
     LineAt(x + kPad, y + 18, kWidth - 2 * kPad, 34, "DESHROUDED", bundle, kAccent);
     char number[32];
     if (!pointer.down) dragging = -1;
+    int clickedValue = -1; // a slider's value clicked: its typed field opens
     for (int i = 0; i < RowCount; ++i) {
         const float top = y + 62 + i * kRowHeight;
         const bool hover = pointer.In(x + 8, top, kWidth - 16, kRowHeight - 4);
@@ -623,17 +752,20 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
             const SliderSpec spec = SliderOf(s, i);
             const float low = spec.low, high = spec.high;
             float& value = *spec.value;
-            if (pointer.pressed && pointer.In(valueX - 10, top, kBar + 20, kRowHeight - 4)) dragging = i;
+            if (pointer.pressed && pointer.In(valueX - 10, top, kBar + 16, kRowHeight - 4)) dragging = i;
+            if (pointer.pressed && pointer.In(valueX + kBar + 6, top, kWidth - kValueX - kBar - 14, kRowHeight - 4)) clickedValue = i;
             if (dragging == i && pointer.have)
-                value = Clamp(RoundTo(low + (high - low) * Clamp((pointer.x - valueX) / kBar, 0, 1), spec.round), low, high);
-            const float fraction = Clamp((value - low) / (high - low), 0, 1);
+                value = Clamp(ValueOf(i, Clamp((pointer.x - valueX) / kBar, 0, 1)), low, high);
+            const float fraction = Clamp(BarOf(i, value), 0, 1);
             Rect(valueX, top + 19, kBar, 8, kTrack);
             if (fraction > 0.004f) Rect(valueX, top + 19, kBar * fraction, 8, kAccent);
             Rect(valueX + kBar * fraction - 4, top + 12, 8, 22, lit ? kWhite : kMuted);
             ShowValue(number, sizeof(number), i, value);
-            LineAt(valueX + kBar + 18, top + 10, kWidth - kValueX - kBar - kPad - 18, kRowHeight - 14, number, bundle, lit ? kWhite : kMuted);
+            LineAt(valueX + kBar + 18, top + 10, kWidth - kValueX - kBar - kPad - 18, kRowHeight - 14, ValueText(i, number).c_str(), bundle,
+                   lit || editRow.load() == i ? kWhite : kMuted);
         }
     }
+    EditClicks(s, pointer.pressed, clickedValue);
     {
         // Close, with the key that also closes
         const float bw = 190, bh = 40, bx = x + kWidth - kPad - bw, by = y + height - 56;
@@ -739,13 +871,16 @@ bool SafeDraw(Settings& s, bool& close) {
 void Close() {
     open = false;
     dragging = -1;
+    editRow = -1, editText.clear(); // (a typed value not yet set is dropped)
     padPanelUntil = 0;
     panelKeysUntil = 0;
     TakeMouse(false);
 }
 
 void Open() {
-    if (!Playing()) return; // only from normal play: any other screen has the mouse and the keys itself
+    // only from normal play or over the World Map (1.0.2 checked play only, so Alt+F7 did nothing on the map): any other
+    // screen has the mouse and the keys itself
+    if (!Playing() && !OnMap()) return;
     if (!TakeMouse(true)) {
         Log("the menu could not take the mouse (the game's window was not found)");
         return;
@@ -788,7 +923,8 @@ void Frame() {
     }
 #endif
     const bool focused = inp::GameHasFocus();
-    const bool typing = Typing(); // the game's chat or a text field, or a mod's text box
+    // the game's chat or a text field, or a mod's text box, or the panel's own typed value
+    const bool typing = Typing() || (open && editRow.load() >= 0);
     const inp::PadState pad = focused ? inp::ReadPad() : inp::PadState{};
     // (nothing while typing: F8 or a rebound Menu* letter typed in the chat is a letter)
     auto held = [&](const inp::Binding& b) { return focused && !typing && (KeysHeldLoose(b) || inp::PadHeld(b, pad)); };
@@ -806,6 +942,14 @@ void Frame() {
     // with the menu available, the Menu* keys in the panel; never while typing. The pad filter and the window procedure
     // keep a key from the game only there (the 250 ms lapse: the UI pass stopped, the game left play).
     const bool onMap = OnMap(); // (the menu opens over the World Map too: the map Shroud slider can be set while looking)
+#ifdef DESHROUDED_DEV
+    {
+        static int lastScreen = -2, lastTab = -2;
+        const int sc = Screen(), tb = MenuTab();
+        if (sc != lastScreen || tb != lastTab) Log("dev: screen %d, menu tab %d, on the map %s", sc, tb, onMap ? "yes" : "no");
+        lastScreen = sc, lastTab = tb;
+    }
+#endif
     const bool toggleHere = (playing || onMap) && !typing, openHere = (playing || onMap) && !typing && canDraw;
     toggleKeysUntil = toggleHere ? now + 250 : 0;
     openKeysUntil = openHere ? now + 250 : 0;
@@ -883,6 +1027,7 @@ void Frame() {
                 if (accept && IsSwitch(row)) Step(s, row, +1);
             }
         }
+        TakeTyped(s); // the typed value field's keys
         if (!SafeDraw(s, close)) {
             faulted = true;
             close = true;
@@ -971,8 +1116,9 @@ bool Init(const GreeneyeHost* host) {
         if (!nextLabel) Log("could not hook the game's label call; the Shroud timer shows its time as usual");
     }
     if (!inp::InstallPadFilter(host, &PadFilter)) Log("XInput is not as expected; the game also sees the controller's Deshrouded buttons");
-    Log("%s turns Deshrouded on or off, %s opens the menu%s (style +0x%llx, play screen %d, game words %s)", inp::BindingToText(keys.toggle).c_str(),
-        inp::BindingToText(keys.open).c_str(), ok ? "" : " (menu unavailable)", styleAt, screenPlaying, loca ? "yes" : "no");
+    Log("%s turns Deshrouded on or off, %s opens the menu%s (style +0x%llx, play screen %d, map screen %d, menu tab at +0x%llx, game words %s)",
+        inp::BindingToText(keys.toggle).c_str(), inp::BindingToText(keys.open).c_str(), ok ? "" : " (menu unavailable)", styleAt,
+        screenPlaying, R.screenMap, R.maptab ? (unsigned long long)R.menuTab : 0ull, loca ? "yes" : "no");
     return true;
 }
 
