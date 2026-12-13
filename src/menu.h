@@ -350,8 +350,30 @@ bool AnyTaken() {
 }
 
 std::atomic<int> rawMice{0}, absoluteMoves{0}; // (dev diagnostics)
+// The panel is up over the World Map: the game is told the cursor is off its window, so neither its own hover (a
+// second lit row, IsaacOscar's photo and the user's videos, 2026-12-13) nor the map under the panel (pins' names
+// showing through it) sees the cursor. The glove still shows: it is the Windows pointer, which the panel reads.
+std::atomic<bool> overMap{false};
+std::atomic<int> panelLeft{0}, panelTop{0}, panelRight{0}, panelBottom{0}; // the panel, in window pixels
+std::atomic<LPARAM> parkedAt{0}; // where the game is told the cursor is meanwhile: the panel's heading, in window pixels
+constexpr wchar_t kPanelOverMapProp[] = L"Greeneye.PanelOverMap"; // (on the game's window: The Worst Map Mod reads it)
+// The Worst Map Mod stamps this when its own Settings opens over the panel: one settings card at a time, the panel
+// closes (it sat there and the map's flickered, 2026-12-13). The stamp seen when the panel opened is not a new one.
+constexpr wchar_t kOtherSettingsProp[] = L"Greeneye.OtherSettingsOpened";
+uintptr_t otherSettingsSeen = 0;
 LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     const bool panel = capture.load(std::memory_order_relaxed) && GetTickCount64() - lastFrame.load(std::memory_order_relaxed) < 1000;
+    // (every move is given to it as a move to the panel's heading, where nothing lights: a spot off the window, or "the
+    // mouse left", it took as the corner now and then, a white mark flashing at the top left, 2026-12-13)
+    // (only while the mouse is on the panel: everywhere, the map mod's Map Key and its cog lost the mouse to it and
+    // flickered, clicked only by luck, 2026-12-13)
+    const auto inPanel = [&] {
+        const int mx = short(LOWORD(lp)), my = short(HIWORD(lp));
+        return mx >= panelLeft.load(std::memory_order_relaxed) && mx < panelRight.load(std::memory_order_relaxed) &&
+               my >= panelTop.load(std::memory_order_relaxed) && my < panelBottom.load(std::memory_order_relaxed);
+    };
+    if (panel && overMap.load(std::memory_order_relaxed) && message == WM_MOUSEMOVE && inPanel())
+        return CallWindowProcW(previousWindowProc, hwnd, message, wp, parkedAt.load(std::memory_order_relaxed));
     const bool editing = panel && editRow.load(std::memory_order_relaxed) >= 0;
     if (editing && (message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_CHAR || message == WM_SYSCHAR)) return 0;
     if ((message == WM_KEYUP || message == WM_SYSKEYUP) && wp != VK_ESCAPE && Release(takenMessage, unsigned(wp))) return 0;
@@ -462,6 +484,8 @@ HWND GameWindow() {
 }
 
 void RestoreWindowProc() {
+    if (filteredWindow) RemovePropW(filteredWindow, kPanelOverMapProp);
+    overMap = false;
     if (filteredWindow && reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC)) == &PanelWindowProc)
         SetWindowLongPtrW(filteredWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(previousWindowProc));
     filteredWindow = nullptr;
@@ -717,6 +741,7 @@ constexpr uint32_t kBackground = 0xf0201711u, kAccent = 0xff68cce8u, kWhite = 0x
 
 struct Pointer {
     bool have = false, down = false, pressed = false;
+    bool gameCursor = false; // the game's own cursor is on screen (World Map): the game lights what it is over itself
     float x = -1, y = -1;
     bool In(float left, float top, float w, float h) const { return have && x >= left && x < left + w && y >= top && y < top + h; }
 };
@@ -834,11 +859,66 @@ void Draw(Settings& s, bool& close) {
                 }
             }
 #endif
+            // Over the World Map the game draws its own cursor (the glove), which follows the Windows pointer and lights
+            // what it is on: the panel then goes by that pointer and draws no arrow of its own, or the two drift apart
+            // and the clicks land where the glove isn't (IsaacOscar, 1.0.3).
+            // On the map, held 400 ms past the last frame that said so: with the map mod's Map Key open the screen check
+            // flipped frame by frame, and each flip took the mark off the game's window and moved the game's cursor
+            // between the panel and the mouse (both menus lit and fought, 2026-12-13)
+            static uint64_t onMapTick = 0;
+            static int flips = 0;
+            const bool onMapNow = OnMap();
+            if (onMapNow) onMapTick = GetTickCount64();
+            const bool gameCursor = onMapNow || (onMapTick && GetTickCount64() - onMapTick < 400);
+            static bool lastNow = false;
+            if (onMapNow != lastNow) ++flips, lastNow = onMapNow;
+#ifdef DESHROUDED_DEV
+            static uint64_t flipLogT = 0;
+            if (flips && GetTickCount64() - flipLogT > 2000) {
+                flipLogT = GetTickCount64();
+                Log("dev on-map check flipped %d times (screen %d tab %d)", flips, Screen(), MenuTab());
+                flips = 0;
+            }
+#endif
             if (screen[2] > 4 && screen[3] > 4) { // (0 x 0 on the panel's first frame: no clamp then, or the cursor sticks at 0,0)
-                cursorX = Clamp(cursorX + float(dx) * scale, screen[0], screen[0] + screen[2] - 4);
-                cursorY = Clamp(cursorY + float(dy) * scale, screen[1], screen[1] + screen[3] - 4);
+                POINT pt{};
+                if (gameCursor && filteredWindow && client.right > 0 && client.bottom > 0 && GetCursorPos(&pt) && ScreenToClient(filteredWindow, &pt)) {
+                    cursorX = Clamp(screen[0] + float(pt.x) * screen[2] / float(client.right), screen[0], screen[0] + screen[2] - 4);
+                    cursorY = Clamp(screen[1] + float(pt.y) * screen[3] / float(client.bottom), screen[1], screen[1] + screen[3] - 4);
+                } else {
+                    cursorX = Clamp(cursorX + float(dx) * scale, screen[0], screen[0] + screen[2] - 4);
+                    cursorY = Clamp(cursorY + float(dy) * scale, screen[1], screen[1] + screen[3] - 4);
+                }
             }
             pointer.have = true;
+            pointer.gameCursor = gameCursor;
+            if (filteredWindow) {
+                const auto stamp = reinterpret_cast<uintptr_t>(GetPropW(filteredWindow, kOtherSettingsProp));
+                if (stamp != otherSettingsSeen) {
+                    otherSettingsSeen = stamp;
+                    if (gameCursor) close = true;
+                }
+            }
+            if (gameCursor && client.right > 0 && client.bottom > 0 && screen[2] > 4 && screen[3] > 4) {
+                const float hx = native::kPanelX + native::kWidth * 0.5f, hy = native::kPanelY + 30.0f; // (the heading)
+                parkedAt = MAKELPARAM(int((hx - screen[0]) * client.right / screen[2]), int((hy - screen[1]) * client.bottom / screen[3]));
+                const float sx = client.right / screen[2], sy = client.bottom / screen[3];
+                panelLeft = int((native::kPanelX - screen[0]) * sx), panelRight = int((native::kPanelX + native::kWidth - screen[0]) * sx);
+                panelTop = int((native::kPanelY - screen[1]) * sy), panelBottom = int((native::kPanelY + native::PanelHeight() - screen[1]) * sy);
+            }
+            // (the time it was last drawn there: a panel gone without taking it off doesn't hold the map)
+            if (gameCursor && filteredWindow) SetPropW(filteredWindow, kPanelOverMapProp, reinterpret_cast<HANDLE>(uintptr_t(GetTickCount64() | 1)));
+            if (gameCursor != overMap.load()) {
+                overMap = gameCursor;
+                if (filteredWindow) {
+                    if (!gameCursor) RemovePropW(filteredWindow, kPanelOverMapProp);
+                    // the game's last cursor spot moved off its window at once (not at the next move)
+                    POINT at{};
+                    if (gameCursor) PostMessageW(filteredWindow, WM_MOUSEMOVE, 0, parkedAt.load());
+                    else if (GetCursorPos(&at) && ScreenToClient(filteredWindow, &at))
+                        PostMessageW(filteredWindow, WM_MOUSEMOVE, 0, MAKELPARAM(at.x, at.y));
+                }
+            }
             pointer.x = cursorX, pointer.y = cursorY;
             pointer.down = mouseDown.load();
 #ifdef DESHROUDED_DEV
@@ -853,8 +933,10 @@ void Draw(Settings& s, bool& close) {
             if (native::ready) native::DrawPanel(bundle, s, pointer, close);
             else DrawPanel(bundle, s, pointer, close);
             // the cursor, on top: a white arrow head with a dark edge
-            for (int i = 0; i < 9; ++i) Rect(cursorX - 1, cursorY + i * 2.0f - 1, 4 + i * 1.6f + 2, 3, 0xff000000u);
-            for (int i = 0; i < 9; ++i) Rect(cursorX, cursorY + i * 2.0f, 4 + i * 1.6f, 2, kWhite);
+            if (!gameCursor) {
+                for (int i = 0; i < 9; ++i) Rect(cursorX - 1, cursorY + i * 2.0f - 1, 4 + i * 1.6f + 2, 3, 0xff000000u);
+                for (int i = 0; i < 9; ++i) Rect(cursorX, cursorY + i * 2.0f, 4 + i * 1.6f, 2, kWhite);
+            }
         }
     }
 }
@@ -884,6 +966,11 @@ void Open() {
     if (!TakeMouse(true)) {
         Log("the menu could not take the mouse (the game's window was not found)");
         return;
+    }
+    if (filteredWindow) {
+        otherSettingsSeen = reinterpret_cast<uintptr_t>(GetPropW(filteredWindow, kOtherSettingsProp));
+        // (the moment it opened: The Worst Map Mod closes its own Settings once for it)
+        SetPropW(filteredWindow, L"Greeneye.PanelOpenedAt", reinterpret_cast<HANDLE>(uintptr_t(GetTickCount64() | 1)));
     }
     open = true;
     mouseWas = true; // a button held now is not a click on the panel

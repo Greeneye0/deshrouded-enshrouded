@@ -133,6 +133,7 @@ void SetText(uint8_t* where, const std::string& value) {
     memcpy(where, &t, sizeof(t));
 }
 // An option row with two choices (a bool row): first at value 0, second at 1.
+
 void OptionRow(uint8_t* desc, const std::string& label, const std::string& first, const std::string& second) {
     memset(desc, 0, 0xd00);
     *reinterpret_cast<uint32_t*>(desc + 0) = 0;
@@ -148,6 +149,7 @@ void OptionRow(uint8_t* desc, const std::string& label, const std::string& first
 // The panel's geometry, as Auto Loot's: rows 600 wide, the Settings screen's slider track from the selectors'
 // arrows (half way) to 0.84 of the row, the value in the column after it. doSettingSlider's track starts 1.3 units
 // into its box and stops 51.5 short of the row's end (measured in game).
+constexpr float kPanelX = 70, kPanelY = 230; // (its top left)
 constexpr float kWidth = 1004, kRowX = 52, kRowW = 900, kRow = 56, kGap = 6, kTitle = 78;
 // With a value to print (format 2: the text at +0x58) the slider keeps a 110 unit value column inside its track
 // widget, before the widget's 51.5 unit end gap, all in the row's one band (measured in game). The track widget is the
@@ -179,9 +181,10 @@ void SliderRow(uint8_t* config, const std::string& label, float low, float high,
 }
 
 // Draws the panel and takes the mouse's part in it. Sets close when Close was clicked.
+inline float PanelHeight() { return kTitle + float(RowCount) * (kRow + kGap) + 150; }
 void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close) {
-    const float height = kTitle + float(RowCount) * (kRow + kGap) + 150;
-    const float x = 70, y = 230;
+    const float height = PanelHeight();
+    const float x = kPanelX, y = kPanelY;
     // the frame the game's dialogs use (style 8 of its fancy box: the full frame with its corner rings over the
     // patterned background), drawn by the game's own function as the text dialog does; the title as the dialog's
     if (fancyBox) {
@@ -204,10 +207,17 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
     int clickedValue = -1; // a slider's value clicked: its typed field opens
     for (int i = 0; i < RowCount; ++i) {
         const float top = y + kTitle + i * (kRow + kGap), rowX = x + kRowX;
-        const bool hover = pointer.In(rowX, top, kRowW, kRow);
-        if ((padShown && i == row) || hover || dragging == i)
-            Picture(rowX, top, kRowW, kRow, bundle, at.gradient, UiColour(bundle, at.highlightColour, padShown && i == row ? 0.9f : 0.6f));
-        const bool clickValue = pointer.pressed && pointer.In(rowX + kRowW * 0.47f, top, kRowW * 0.53f, kRow);
+        // (each row's hover and click reach half way across the gaps around it: in the gap no row lit, and the light
+        // blinked off and on crossing rows over the map, 2026-12-13)
+        const bool hover = pointer.In(rowX, top - kGap * 0.5f, kRowW, kRow + kGap);
+        // The highlight is drawn on every row, clear where nothing is lit: the game places the panel's pieces by their
+        // order, and one appearing or going (the light moving between rows) shifted every piece after it for a frame, the
+        // rows a slot down, Close in a corner, the sliders as bare numbers (the flicker and the mark in the screen's top
+        // left corner, 2026-12-13). The same for every other piece shown only at times.
+        const bool lit = (padShown && i == row) || hover || dragging == i;
+        Picture(rowX, top, kRowW, kRow, bundle, at.gradient,
+                UiColour(bundle, at.highlightColour, !lit ? 0.0f : padShown && i == row ? 0.9f : 0.6f));
+        const bool clickValue = pointer.pressed && pointer.In(rowX + kRowW * 0.47f, top - kGap * 0.5f, kRowW * 0.53f, kRow + kGap);
         if (IsSwitch(i)) {
             bool& on = SwitchOf(s, i);
             uint8_t* desc = switchRows[i];
@@ -237,23 +247,15 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
                 Box box(rowX, top, kSliderW, kRow);
                 slider(config, &shown, &state);
             }
-            if (editRow.load() == i) { // the field: a dark box with a light line under it, as a text box (the highlight was too bright)
-                Rect(column - 8, top + 7, kValueCol + 16, kRow - 14, 0xf00c0907u);
-                Rect(column - 8, top + kRow - 9, kValueCol + 16, 2, 0xffd8d0c0u);
+            { // the field: a dark box with a light line under it, as a text box (the highlight was too bright); clear when not typing
+                const bool field = editRow.load() == i;
+                Rect(column - 8, top + 7, kValueCol + 16, kRow - 14, field ? 0xf00c0907u : 0x000c0907u);
+                Rect(column - 8, top + kRow - 9, kValueCol + 16, 2, field ? 0xffd8d0c0u : 0x00d8d0c0u);
             }
             Styled(column, top + 14, kValueCol, kRow - 20, ValueText(i, number), bundle, styleAt, Right);
         }
     }
     EditClicks(s, pointer.pressed, clickedValue);
-    {
-        // the game keeps its own focus on the last focusable widget drawn (lit white whatever the cursor is on): one more
-        // selector, empty and off the screen, takes it, so only the panel's own hover and pad mark show
-        static alignas(16) uint8_t sink[0xd00];
-        OptionRow(sink, std::string(), std::string(), std::string());
-        uint8_t value = 0;
-        Box box(-8000, -8000, 4, 4);
-        option(sink, &value);
-    }
     if (hints) *hints = hintsBefore;
     {
         // Close: the dialogs' stone button, centred under the rows (as Find's Cancel); Esc or B close as well
@@ -264,7 +266,7 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
             const Text label = MakeText(words[text::Close].c_str());
             *reinterpret_cast<uint32_t*>(b + 0x04) = 0x10202;
             *reinterpret_cast<uint16_t*>(b + 0x08) = 0x100;
-            b[0x0b] = over ? 1 : 0; // shown highlighted: the game's own hover never sees the panel's cursor
+            b[0x0b] = over ? 1 : 0; // shown highlighted: the game's own hover sees only its own cursor (World Map)
             *reinterpret_cast<uint32_t*>(b + 0x10) = 3;
             *reinterpret_cast<float*>(b + 0x4c) = 10.0f;
             *reinterpret_cast<float*>(b + 0x50) = 5.0f;
@@ -274,10 +276,22 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
             Box box(bx, by, bw, bh);
             doButton(b, b + 0x78);
         } else {
-            if (over) Picture(bx, by, bw, bh, bundle, at.gradient, UiColour(bundle, at.highlightColour, 0.6f));
+            Picture(bx, by, bw, bh, bundle, at.gradient, UiColour(bundle, at.highlightColour, over ? 0.6f : 0.0f));
             Styled(bx, by + 10, bw, bh - 20, words[text::Close], bundle, styleAt, Centre);
         }
         if (over && pointer.pressed) close = true;
+    }
+    {
+        // the game keeps its own focus on the last focusable widget drawn (lit white whatever the cursor is on): one more
+        // selector, empty, without arrows, 4 units square under the frame's top left corner, takes it, so only the panel's
+        // own hover and pad mark show (drawn last, after Close). (Off the screen at -8000 the game now and then drew a mark
+        // for it in the screen's top left corner, 2026-12-13.)
+        static alignas(16) uint8_t sink[0xd00];
+        OptionRow(sink, std::string(), std::string(), std::string());
+        sink[kOptionArrows] = 0;
+        uint8_t value = 0;
+        Box box(x + 6, y + 6, 4, 4);
+        option(sink, &value);
     }
 }
 
