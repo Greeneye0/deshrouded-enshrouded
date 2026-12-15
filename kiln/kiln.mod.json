@@ -1,0 +1,10 @@
+{
+  "id": "deshrouded-controls",
+  "name": "Deshrouded",
+  "author": "GreeneyeDS",
+  "side": "client",
+  "apiVersion": "0.2",
+  "version": "1.0.5",
+  "entryAssembly": "DeshroudedControls.dll",
+  "description": "Adjust Shroud fog, time limits and fast travel."
+}

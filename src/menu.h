@@ -163,6 +163,7 @@ constexpr char kToggleDefault[] = "F7, Pad:LS+Y";
 constexpr const char* kOpenMenuOldDefaults[] = {"Alt+F7, Pad:LB+Right", "Alt+F7, Pad:LT+X"};
 constexpr const char* kToggleOldDefaults[] = {"F7, NoPad", "F7, Pad:LT+Y"};
 
+inp::Binding fileToggle, fileOpen;
 void LoadKeys() {
     if (g_ini.empty()) return;
     char ini[MAX_PATH * 3]{};
@@ -183,6 +184,9 @@ void LoadKeys() {
     keys.left = inp::ReadIniBinding(ini, "Keys", "MenuLeft", "NoKeys, Pad:Left", log);
     keys.right = inp::ReadIniBinding(ini, "Keys", "MenuRight", "NoKeys, Pad:Right", log);
     keys.close = inp::ReadIniBinding(ini, "Keys", "MenuClose", "NoKeys, Pad:B", log); // (Esc always closes too)
+    fileToggle=keys.toggle;
+    fileOpen=keys.open;
+    kiln_controls::link.next=0;
     openPad.Set(keys.open);
     togglePad.Set(keys.toggle);
     const inp::Binding* panel[] = {&keys.up, &keys.down, &keys.left, &keys.right, &keys.close};
@@ -1057,7 +1061,29 @@ void Frame() {
     const ULONGLONG now = GetTickCount64();
     if (open && now - lastFrame.load() > 1000) Close(); // the UI pass was away (the game left play): not open any more
     lastFrame = now;
-    if (g_keysChanged.exchange(false)) LoadKeys(); // the ini was saved: its [Keys] may have changed
+    if (g_keysChanged.exchange(false)) LoadKeys();
+    auto& controls=kiln_controls::link;
+    if(controls.Poll("deshrouded")) {
+        AcquireSRWLockShared(&g_settingsLock);
+        Settings current=g_settings;
+        ReleaseSRWLockShared(&g_settingsLock);
+        bool dirty=false;
+        dirty |= controls.Field(1,current.enabled);
+        dirty |= controls.Field(2,current.unlimited);
+        dirty |= controls.Field(3,current.deadly);
+        dirty |= controls.Field(4,current.travel);
+        dirty |= controls.Field(5,current.mapOnly);
+        dirty |= controls.Field(6,current.fog,0,1000,10);
+        dirty |= controls.Field(7,current.mapShroud,0,100);
+        current.fog=FogRound(current.fog);
+        if(dirty) SaveSettings(current);
+        controls.Key(0,fileToggle,keys.toggle);
+        controls.Key(1,fileOpen,keys.open);
+        openPad.Set(keys.open);
+        togglePad.Set(keys.toggle);
+        controls.Done();
+    }
+ // the ini was saved: its [Keys] may have changed
     if (root && *root) {
         uint8_t* bundle = nullptr;
         Peek(*root, kBundle, bundle);
@@ -1136,7 +1162,7 @@ void Frame() {
     if (togglePressed && toggleHere) {
         s.enabled = !s.enabled;
         notice::Show(s.enabled);
-        song::Toggled(g_ini.substr(0, g_ini.rfind(L'\\') + 1));
+        song::Toggled(kiln_controls::assets);
     }
     if (openPressed && openHere) {
         if (open) Close();

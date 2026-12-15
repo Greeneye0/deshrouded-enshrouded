@@ -1,4 +1,4 @@
-Deshrouded 1.0.4 for Enshrouded
+Deshrouded 1.0.5 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time

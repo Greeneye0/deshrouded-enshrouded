@@ -14,6 +14,7 @@
 #include "input_binds.h"
 #include "strings.h"
 #include "shared_state.h"
+#include "kiln_controls.h"
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -30,7 +31,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.0.4";
+constexpr char kVersion[] = "1.0.5";
 
 // ---- settings -------------------------------------------------------------------------------------------------
 struct Settings {
@@ -342,7 +343,9 @@ GREENEYE_MOD_START {
     timer::Init(R.timer ? R.drainNormal : nullptr, R.timerDeadly ? R.drainDeadly : nullptr);
 
     if (host->modDir) {
-        g_ini = std::wstring(host->modDir) + L"deshrouded.ini";
+        kiln_controls::Storage(host->modDir,"deshrouded");
+        kiln_controls::Import(L"deshrouded.ini");
+        g_ini = kiln_controls::saves + L"deshrouded.ini";
         if (default_ini::WriteIfMissing(g_ini)) Log("deshrouded.ini was missing; wrote the defaults");
         ReadSettings();
     }
