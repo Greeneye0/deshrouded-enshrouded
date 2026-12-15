@@ -808,7 +808,7 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
 // leaves them open: an open layer stops the game a few frames later.
 struct Layer {
     alignas(16) uint8_t frame[0x400]{};
-    explicit Layer(const Text* name) { beginLayer(frame, name, 1, 0x16, -1, 0); }
+    explicit Layer(const Text* name, uint32_t order = 0x16) { beginLayer(frame, name, 1, order, -1, 0); }
     ~Layer() { endLayer(frame); }
 };
 struct Parent {
@@ -950,6 +950,78 @@ bool SafeDraw(Settings& s, bool& close) {
     }
 }
 
+// ---- the on/off message ------------------------------------------------------------------------------------------
+// The key's answer on the screen, for three seconds: one centred line in a small box, in the colours and at the place
+// of Embervale Teleport's notice (its popup.cpp). A new press replaces it. Only drawn: it takes no mouse, keys or focus.
+namespace notice {
+constexpr ULONGLONG kShowMs = 3000;
+ULONGLONG until = 0;
+bool turnedOn = false;
+bool faulted = false;
+
+void Show(bool on) {
+    turnedOn = on;
+    until = GetTickCount64() + kShowMs;
+}
+
+// About the line's width in the menu's style: Chinese, Japanese and Korean letters count two, Thai marks above or below
+// a letter none. (The text is centred, so what this is off by is only margin.)
+float WidthOf(const std::string& value) {
+    int columns = 0;
+    for (size_t i = 0; i < value.size();) {
+        const uint8_t lead = uint8_t(value[i]);
+        const size_t n = lead < 0x80 ? 1 : lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
+        uint32_t c = n == 1 ? lead : lead & (0x7f >> n);
+        for (size_t k = 1; k < n && i + k < value.size(); ++k) c = (c << 6) | (uint8_t(value[i + k]) & 0x3f);
+        const bool mark = c == 0x0e31 || (c >= 0x0e34 && c <= 0x0e3a) || (c >= 0x0e47 && c <= 0x0e4e);
+        columns += mark ? 0 : c >= 0x1100 ? 2 : 1;
+        i += n;
+    }
+    return float(columns) * 12.0f;
+}
+
+void Draw() {
+    auto* bundle = Field<uint8_t*>(*root, kBundle);
+    if (!bundle) return;
+    RefreshWords(bundle);
+    const std::string& message = words[turnedOn ? text::TurnedOn : text::TurnedOff];
+    static const Text name = MakeText("deshroudedNotice");
+    Layer layer(&name, 0x19); // over the map mod's overlay and cards (0x16, 0x18): the key works on the World Map too
+    Parent top(&name);
+    if (!top.widget.handle()) return;
+    const auto* screen = static_cast<const float*>(static_cast<void*>(static_cast<uint8_t*>(top.widget.handle()) + 0x114));
+    // (one size for both messages: the longer one's)
+    const float width = (std::max)(WidthOf(words[text::TurnedOn]), WidthOf(words[text::TurnedOff])) + 64.0f, left = (screen[2] - width) * 0.5f;
+    if (left <= 0) return; // (no size yet on the first frame)
+    Rect(left, 90, width, 60, 0xf0201711u);
+    Rect(left, 90, width, 3, 0xff68cce8u);
+    Box box(left, 106, width, 30);
+    const Text t = MakeText(message.c_str());
+    alignas(16) uint8_t buffer[0x400]{};
+    beginLabel(buffer, &t, bundle + styleAt, 0); // the style is only pointed at, never copied
+    if (auto* handle = Field<uint8_t*>(buffer, 8)) Field<uint16_t>(handle, 0x6c) = native::Centre, Field<uint64_t>(handle, 0x90) = Pack(1.0f, 0.0f);
+    buffer[0x3d] = 1;
+    Field<uint32_t>(buffer, 0xb0) = 0xffffffffu;
+    Field<float>(buffer, 0xb4) = 1;
+    endLabel(buffer);
+}
+
+bool SafeDraw() {
+    __try {
+        Draw();
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void Tick() {
+    if (faulted || GetTickCount64() >= until || SafeDraw()) return;
+    faulted = true;
+    Log("the on/off message stopped after a fault while drawing; the on/off key goes on");
+}
+} // namespace notice
+
 void Close() {
     open = false;
     dragging = -1;
@@ -1046,13 +1118,24 @@ void Frame() {
     const int keyAction = typing ? -1 : presses.Pressed(actions, 2);
     // the controller: a chord's edge
     const bool togglePadDown = focused && inp::PadHeld(keys.toggle, pad), openPadDown = focused && inp::PadHeld(keys.open, pad);
-    const bool togglePressed = keyAction == 0 || (togglePadDown && !toggleWas);
+    bool togglePressed = keyAction == 0 || (togglePadDown && !toggleWas);
+#ifdef DESHROUDED_DEV
+    {
+        // dev: toggle.request in the mod's folder is a press of the on/off key, without focus
+        static ULONGLONG nextToggleLook = 0;
+        if (now >= nextToggleLook && !g_ini.empty()) {
+            nextToggleLook = now + 250;
+            if (DeleteFileW((g_ini.substr(0, g_ini.rfind(L'\\') + 1) + L"toggle.request").c_str())) togglePressed = true;
+        }
+    }
+#endif
     const bool openPressed = keyAction == 1 || (openPadDown && !openWas);
     toggleWas = togglePadDown;
     openWas = openPadDown;
     const bool openDown = held(keys.open); // (below: while the opening chord is held, its buttons are not the panel's)
     if (togglePressed && toggleHere) {
         s.enabled = !s.enabled;
+        notice::Show(s.enabled);
         song::Toggled(g_ini.substr(0, g_ini.rfind(L'\\') + 1));
     }
     if (openPressed && openHere) {
@@ -1122,6 +1205,7 @@ void Frame() {
         }
         if (close) Close();
     }
+    if (canDraw) notice::Tick();
     if (!Same(before, s)) SaveSettings(s);
 }
 

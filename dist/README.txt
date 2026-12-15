@@ -1,4 +1,4 @@
-Deshrouded 1.0.3 for Enshrouded
+Deshrouded 1.0.4 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time
@@ -10,7 +10,7 @@ How to use it
    timer doesn't run down (it shows the infinity sign), and fast travel works in the Shroud.
    At 50% fog or less, the purple cloud around Shroud Roots and the blue haze of the small
    Shroud growths are hidden as well.
-2. F7 turns everything off and on.
+2. F7 turns everything off and on; a short message on the screen says which.
 3. Alt+F7 opens the Deshrouded menu (in the world or over the World Map): the switch, Only on
    the map, the Shroud fog slider (100% = the game's own fog, 0% = none), Shroud on the map,
    Unlimited time in the Shroud, Also in deadly Shroud (off by default) and

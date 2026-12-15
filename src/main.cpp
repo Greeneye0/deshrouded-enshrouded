@@ -30,7 +30,7 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.0.3";
+constexpr char kVersion[] = "1.0.4";
 
 // ---- settings -------------------------------------------------------------------------------------------------
 struct Settings {

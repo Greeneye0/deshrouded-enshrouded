@@ -13,39 +13,39 @@ namespace deshrouded::text {
 enum class Lang : uint8_t { en, fr, it, de, es, ja, ko, pl, pt, ru, zhHans, zhHant, tr, uk, th, count };
 inline constexpr const char* kCodes[] = {"en", "fr", "it", "de", "es", "ja", "ko", "pl", "pt", "ru", "zh-hans", "zh-hant", "tr", "uk", "th"};
 
-enum Id { Deshrouded, On, Off, MapOnly, ShroudFog, MapShroud, Unlimited, AlsoDeadly, FastTravel, Close, IdCount };
+enum Id { Deshrouded, On, Off, MapOnly, ShroudFog, MapShroud, Unlimited, AlsoDeadly, FastTravel, Close, TurnedOn, TurnedOff, IdCount };
 
 inline constexpr const char* kTexts[size_t(Lang::count)][IdCount] = {
     // en
-    {"Deshrouded", "On", "Off", "Only on the map", "Shroud fog", "Shroud on the map", "Unlimited time in the Shroud", "Also in deadly Shroud", "Fast Travel in the Shroud", "Close"},
+    {"Deshrouded", "On", "Off", "Only on the map", "Shroud fog", "Shroud on the map", "Unlimited time in the Shroud", "Also in deadly Shroud", "Fast Travel in the Shroud", "Close", "Deshrouded is now on.", "Deshrouded is now off."},
     // fr
-    {"Deshrouded", "Activé", "Désactivé", "Seulement sur la carte", "Brouillard de la Brume", "Brume sur la carte", "Temps illimité dans la Brume", "Aussi dans la Brume mortelle", "Voyage rapide dans la Brume", "Fermer"},
+    {"Deshrouded", "Activé", "Désactivé", "Seulement sur la carte", "Brouillard de la Brume", "Brume sur la carte", "Temps illimité dans la Brume", "Aussi dans la Brume mortelle", "Voyage rapide dans la Brume", "Fermer", "Deshrouded est maintenant activé.", "Deshrouded est maintenant désactivé."},
     // it
-    {"Deshrouded", "Attivo", "Disattivo", "Solo sulla mappa", "Nebbia del Manto", "Manto sulla mappa", "Tempo illimitato nel Manto", "Anche nel Manto letale", "Spostamento rapido nel Manto", "Chiudi"},
+    {"Deshrouded", "Attivo", "Disattivo", "Solo sulla mappa", "Nebbia del Manto", "Manto sulla mappa", "Tempo illimitato nel Manto", "Anche nel Manto letale", "Spostamento rapido nel Manto", "Chiudi", "Deshrouded è ora attivo.", "Deshrouded è ora disattivato."},
     // de
-    {"Deshrouded", "An", "Aus", "Nur auf der Karte", "Miasma-Nebel", "Miasma auf der Karte", "Unbegrenzte Zeit im Miasma", "Auch im tödlichen Miasma", "Schnellreise im Miasma", "Schließen"},
+    {"Deshrouded", "An", "Aus", "Nur auf der Karte", "Miasma-Nebel", "Miasma auf der Karte", "Unbegrenzte Zeit im Miasma", "Auch im tödlichen Miasma", "Schnellreise im Miasma", "Schließen", "Deshrouded ist jetzt an.", "Deshrouded ist jetzt aus."},
     // es
-    {"Deshrouded", "Activado", "Desactivado", "Solo en el mapa", "Niebla del Velo", "Velo en el mapa", "Tiempo ilimitado en el Velo", "También en el Velo mortal", "Viaje rápido en el Velo", "Cerrar"},
+    {"Deshrouded", "Activado", "Desactivado", "Solo en el mapa", "Niebla del Velo", "Velo en el mapa", "Tiempo ilimitado en el Velo", "También en el Velo mortal", "Viaje rápido en el Velo", "Cerrar", "Deshrouded está activado.", "Deshrouded está desactivado."},
     // ja
-    {"Deshrouded", "オン", "オフ", "マップのみ", "シュラウドの霧", "マップ上のシュラウド", "シュラウド内の滞在時間を無制限に", "致死のシュラウドにも適用", "シュラウド内でファストトラベル", "閉じる"},
+    {"Deshrouded", "オン", "オフ", "マップのみ", "シュラウドの霧", "マップ上のシュラウド", "シュラウド内の滞在時間を無制限に", "致死のシュラウドにも適用", "シュラウド内でファストトラベル", "閉じる", "Deshroudedをオンにしました。", "Deshroudedをオフにしました。"},
     // ko
-    {"Deshrouded", "켜짐", "꺼짐", "지도에만", "어둠의 장막 안개", "지도의 어둠의 장막", "어둠의 장막에서 무제한 체류", "치명적인 어둠의 장막에도 적용", "어둠의 장막에서 빠른 이동", "닫기"},
+    {"Deshrouded", "켜짐", "꺼짐", "지도에만", "어둠의 장막 안개", "지도의 어둠의 장막", "어둠의 장막에서 무제한 체류", "치명적인 어둠의 장막에도 적용", "어둠의 장막에서 빠른 이동", "닫기", "Deshrouded가 켜졌습니다.", "Deshrouded가 꺼졌습니다."},
     // pl
-    {"Deshrouded", "Wł.", "Wył.", "Tylko na mapie", "Gęstość Mgły", "Mgła na mapie", "Nieograniczony czas we Mgle", "Także w zabójczej Mgle", "Szybka podróż we Mgle", "Zamknij"},
+    {"Deshrouded", "Wł.", "Wył.", "Tylko na mapie", "Gęstość Mgły", "Mgła na mapie", "Nieograniczony czas we Mgle", "Także w zabójczej Mgle", "Szybka podróż we Mgle", "Zamknij", "Deshrouded jest teraz włączony.", "Deshrouded jest teraz wyłączony."},
     // pt
-    {"Deshrouded", "Ativado", "Desativado", "Apenas no mapa", "Névoa da Mortalha", "Mortalha no mapa", "Tempo ilimitado na Mortalha", "Também na Mortalha mortal", "Viagem Rápida na Mortalha", "Fechar"},
+    {"Deshrouded", "Ativado", "Desativado", "Apenas no mapa", "Névoa da Mortalha", "Mortalha no mapa", "Tempo ilimitado na Mortalha", "Também na Mortalha mortal", "Viagem Rápida na Mortalha", "Fechar", "Deshrouded agora está ativado.", "Deshrouded agora está desativado."},
     // ru
-    {"Deshrouded", "Вкл.", "Выкл.", "Только на карте", "Туман Пелены", "Пелена на карте", "Неограниченное время в Пелене", "Также в смертельной Пелене", "Быстрое перемещение в Пелене", "Закрыть"},
+    {"Deshrouded", "Вкл.", "Выкл.", "Только на карте", "Туман Пелены", "Пелена на карте", "Неограниченное время в Пелене", "Также в смертельной Пелене", "Быстрое перемещение в Пелене", "Закрыть", "Мод Deshrouded включён.", "Мод Deshrouded выключен."},
     // zh-hans
-    {"Deshrouded", "开", "关", "仅地图", "瘴气雾", "地图上的瘴气", "瘴气中停留时间无限", "致命瘴气中同样生效", "瘴气中快速移动", "关闭"},
+    {"Deshrouded", "开", "关", "仅地图", "瘴气雾", "地图上的瘴气", "瘴气中停留时间无限", "致命瘴气中同样生效", "瘴气中快速移动", "关闭", "Deshrouded 已开启。", "Deshrouded 已关闭。"},
     // zh-hant
-    {"Deshrouded", "開", "關", "僅地圖", "瘴氣霧", "地圖上的瘴氣", "瘴氣中停留時間無限", "致命瘴氣中同樣生效", "瘴氣中快速旅行", "關閉"},
+    {"Deshrouded", "開", "關", "僅地圖", "瘴氣霧", "地圖上的瘴氣", "瘴氣中停留時間無限", "致命瘴氣中同樣生效", "瘴氣中快速旅行", "關閉", "Deshrouded 已開啟。", "Deshrouded 已關閉。"},
     // tr
-    {"Deshrouded", "Açık", "Kapalı", "Yalnızca haritada", "Pus sisi", "Haritada Pus", "Pus'ta sınırsız süre", "Ölümcül Pus'ta da", "Pus'ta Hızlı Seyahat", "Kapat"},
+    {"Deshrouded", "Açık", "Kapalı", "Yalnızca haritada", "Pus sisi", "Haritada Pus", "Pus'ta sınırsız süre", "Ölümcül Pus'ta da", "Pus'ta Hızlı Seyahat", "Kapat", "Deshrouded açıldı.", "Deshrouded kapatıldı."},
     // uk
-    {"Deshrouded", "Увімк.", "Вимк.", "Лише на мапі", "Туман Савану", "Саван на мапі", "Необмежений час у Савані", "Також у смертельному Савані", "Швидка подорож у Савані", "Закрити"},
+    {"Deshrouded", "Увімк.", "Вимк.", "Лише на мапі", "Туман Савану", "Саван на мапі", "Необмежений час у Савані", "Також у смертельному Савані", "Швидка подорож у Савані", "Закрити", "Мод Deshrouded увімкнено.", "Мод Deshrouded вимкнено."},
     // th
-    {"Deshrouded", "เปิด", "ปิด", "เฉพาะบนแผนที่", "หมอกชราวด์", "ชราวด์บนแผนที่", "อยู่ในชราวด์ได้ไม่จำกัดเวลา", "รวมถึงชราวด์อันตรายถึงตาย", "วาร์ปในชราวด์", "ปิด"},
+    {"Deshrouded", "เปิด", "ปิด", "เฉพาะบนแผนที่", "หมอกชราวด์", "ชราวด์บนแผนที่", "อยู่ในชราวด์ได้ไม่จำกัดเวลา", "รวมถึงชราวด์อันตรายถึงตาย", "วาร์ปในชราวด์", "ปิด", "เปิดใช้งาน Deshrouded แล้ว", "ปิดใช้งาน Deshrouded แล้ว"},
 };
 
 inline const char* Get(Lang lang, Id id) {

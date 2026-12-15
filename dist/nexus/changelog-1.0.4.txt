@@ -1,0 +1,3 @@
+F7 (or left stick + Y on a controller) now shows a short message on the screen that says whether Deshrouded is on or off, in all 15 languages.
+The menu over the World Map has one cursor again. The game's own cursor lit up the buttons while only a second, white arrow could click them; now the game's cursor does both. Reported by IsaacOscar.
+The menu over the World Map is steadier: its rows no longer flicker as the cursor moves across them, and map pins behind the menu don't light up.
