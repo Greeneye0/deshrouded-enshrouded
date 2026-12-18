@@ -4,7 +4,7 @@ Customize Shroud fog, map visibility, time limits and fast travel.
 
 ## One ZIP for standalone and Kiln
 
-Download **Deshrouded-1.0.6.zip** from [Releases](https://github.com/Greeneye0/deshrouded-enshrouded/releases/latest). Kiln is optional. Choose one method.
+Download **Deshrouded-1.0.7.zip** from [Releases](https://github.com/Greeneye0/deshrouded-enshrouded/releases/latest). Kiln is optional. Choose one method.
 
 **Standalone** — Close the game and copy `dbgcore.dll` and the `greeneye` folder beside `enshrouded.exe`. On Linux or Steam Deck, follow `LINUX.txt`.
 

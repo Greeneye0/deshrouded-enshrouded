@@ -2,7 +2,7 @@
     "id": "deshrouded",
     "kilnSharedFunctions": "engine",
     "name": "Deshrouded",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "dll": "deshrouded.dll",
     "side": "both",
     "api": 2,
