@@ -1,5 +1,6 @@
 {
     "id": "deshrouded",
+    "kilnSharedFunctions": "engine",
     "name": "Deshrouded",
     "version": "1.0.6",
     "dll": "deshrouded.dll",
