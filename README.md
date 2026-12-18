@@ -4,11 +4,11 @@ Customize Shroud fog, map visibility, time limits and fast travel.
 
 ## One ZIP for standalone and Kiln
 
-Download **Deshrouded-1.0.5.zip** from [Releases](https://github.com/Greeneye0/deshrouded-enshrouded/releases/latest). Kiln is optional. Choose one method.
+Download **Deshrouded-1.0.6.zip** from [Releases](https://github.com/Greeneye0/deshrouded-enshrouded/releases/latest). Kiln is optional. Choose one method.
 
 **Standalone** — Close the game and copy `dbgcore.dll` and the `greeneye` folder beside `enshrouded.exe`. On Linux or Steam Deck, follow `LINUX.txt`.
 
-**Kiln** — Close the game. In your Kiln profile, choose **Add Mod** and select the unopened ZIP. Keep the Greeneye entry enabled to run the mod. Enable **Deshrouded - Optional Kiln Settings** to use Kiln’s controls, or turn off just that entry for the original controls. Kiln includes the Greeneye runtime by default. If you disabled it, include it again in the runtime installer. Launch through Kiln and enter a world before checking or changing settings. The main menu may show defaults until the first sync.
+**Kiln** — Close the game. In your Kiln profile, choose **Add Mod** and select the unopened ZIP. Keep the Greeneye entry enabled to run the mod. Enable **Deshrouded Settings** to use Kiln’s controls, or turn off just that entry for the original controls. Kiln includes the Greeneye runtime by default. If you disabled it, include it again in the runtime installer. Launch through Kiln and enter a world before checking or changing settings. The main menu may show defaults until the first sync.
 
 ### Switching from standalone to Kiln
 
@@ -24,6 +24,7 @@ Less Shroud. Thin the Shroud's fog with a slider, see the Shroud Roots without t
 - **Shroud Roots in plain sight**: at 50% fog or less, the purple cloud around Shroud Roots and the blue haze of the small Shroud growths are hidden.
 - **Unlimited time in the Shroud**: the timer never runs down (it shows the infinity sign). Optionally in deadly Shroud too.
 - **Fast travel in the Shroud**: the "not possible while in the Shroud" check is gone; falling and being under water still block it.
+- **No Shroud at all** (`NoShroud`, off by default): one switch for no fog, unlimited time in deadly Shroud too with no timer on the screen, fast travel, and building in the Shroud. The other building rules stay (Flame Altar, no-build zones, enemies nearby). The timer, fast travel and building are decided where the world runs, so a dedicated server needs the mod with `NoShroud=true` in its own ini; the menu says when a server leaves them out.
 - **F7** turns it all on or off, **Alt+F7** opens a small menu drawn with the game's own interface (mouse or controller: left stick press + B; left stick press + Y switches it on or off). 15 languages, following the game's setting (`src/strings.h`).
 - With the HD map add-on of [The Worst Map Mod](https://www.nexusmods.com/enshrouded/mods/220), the World Map and minimap show no Shroud while Deshrouded is on, or as much as the "Shroud on the map" slider (MapShroud) asks; "Only on the map" (MapOnly) keeps the world as in the game (shared block `Local\GreeneyeDeshrouded-<pid>`, `src/shared_state.h`).
 
@@ -49,6 +50,7 @@ The mod runs through the Greeneye Loader (API 2), on the client and on the dedic
 
 - `main.cpp`: settings, the ini watcher, the per-frame tick, the server side.
 - `timer.h`: the Shroud timer (its drain sites swapped out while on, restored when off).
+- `server.h`: whose world this is, and asking a server what it allows (one hidden chat line, `hidden_chat.h`).
 - `fog.h`: the Shroud fog material's density, scaled by the slider.
 - `roots.h`: the Shroud Root cloud and growth haze effects, hidden by their draw distance.
 - `menu.h`, `native_panel.h`: the hotkeys and the panel, drawn in the in-game UI pass.

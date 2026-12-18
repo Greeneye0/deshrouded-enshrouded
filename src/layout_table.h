@@ -15,6 +15,17 @@ struct Layout {
     uint8_t* gateCalls[12]; // every "call travelGate" in the exe (the gate is too short to hook itself: its calls are redirected)
     int gateCallCount;
 
+    // ---- building in the Shroud: the cursor's one call of "is there no Shroud in this sample" (client and server) ----
+    uint8_t* buildFogCall;
+
+    // ---- whose world this is, and asking a server what it allows (server.h) ----
+    uint8_t* serverCursor; // the server_cursor_no_prediction system: runs only where the world runs
+    uint8_t* chatAppend;
+    uint64_t sendChat, chatTextLength, chatAllowed, clientStore, clientHandle, uiClient;
+
+    // ---- the HUD's Shroud timer: the first of the two calls of Hud_FogTimer (the second is the oxygen timer) ----
+    uint8_t* fogTimerCall;
+
     // ---- the Shroud Root's cloud: an effect (VFX) whose loaded resource's draw distance is shrunk ----
     uint8_t* stage;                                      // the frame's staging call (hands over the renderer)
     uint64_t fxManager, fxSystem;                        // renderer -> effect manager -> effect system
@@ -45,12 +56,13 @@ struct Layout {
     uint32_t textFormat;
 
     // ---- features: true when every value they need was found ----
+    bool build, hosting, answer, ask, askAll, hideTimer;
     bool timer, timerDeadly, travel, roots, infinity, hotkeys, typing, maptab, menu, native, words, frame, button;
 };
 
 extern Layout R;
 
-// The client: everything. The dedicated server: the timer only (it has no UI).
+// The client: everything. The dedicated server: the timer, travel, building and the answer to clients (it has no UI).
 void Resolve(layout::Table& t);
 void ResolveServer(layout::Table& t);
 

@@ -1,7 +1,7 @@
 {
     "id": "deshrouded",
     "name": "Deshrouded",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "dll": "deshrouded.dll",
     "side": "both",
     "api": 2,

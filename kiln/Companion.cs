@@ -8,12 +8,14 @@ namespace DeshroudedControls;
 public sealed class VisibilityOptions
 {
     [Comment("100% keeps normal world fog. Below 2% you can fine-tune in tenths. Map only overrides this setting.")]
+    [PreviewImage("previews/fog.png")]
     [Range(0, 100, 0.1, Unit = "%")] public double WorldFog { get; set; } = 30;
     [Comment("Shroud opacity on the HD map and minimap. The map settings share this value.")]
+    [PreviewImage("previews/map-shroud.png")]
     [Range(0, 100, 1, Unit = "%")] public int MapShroud { get; set; } = 0;
 }
 
-public sealed class SurvivalOptions
+public sealed class TimeAndTravelOptions
 {
     [Comment("Stop the Shroud timer while the mod is active in the world.")]
     public bool UnlimitedTime { get; set; } = true;
@@ -27,10 +29,14 @@ public sealed class Preferences
 {
 [Comment("Apply your Shroud settings. Host rules still apply. Disable both launcher entries to skip loading next time.")]
     public bool Enabled { get; set; } = true;
+    [Comment("Everything at once: no fog, no timer (deadly Shroud too), fast travel, and building in the Shroud. Overrides the settings below and Map only. On a server without Deshrouded, or with this off there, only the fog is removed; Alt+F7 in game says so.")]
+    [PreviewImage("previews/no-shroud.png")]
+    public bool NoShroud { get; set; } = false;
     [Comment("Keep the world fog, timer and travel rules unchanged. Only the HD map and minimap are affected.")]
+    [PreviewImage("previews/map-only.png")]
     public bool MapOnly { get; set; } = false;
     public VisibilityOptions Visibility { get; set; } = new();
-    public SurvivalOptions Survival { get; set; } = new();
+    public TimeAndTravelOptions TimeAndTravel { get; set; } = new();
 }
 
 #pragma warning restore KILNX033
@@ -41,12 +47,13 @@ public sealed class Companion : Mod
     internal record Field(Func<Preferences,int> Read, Action<Preferences,int> Write, int Min, int Max);
     internal static readonly Field[] Fields = {
 new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
-        new(s=>s.Survival.UnlimitedTime?1:0,(s,v)=>s.Survival.UnlimitedTime=v!=0,0,1),
-        new(s=>s.Survival.IncludeDeadlyShroud?1:0,(s,v)=>s.Survival.IncludeDeadlyShroud=v!=0,0,1),
-        new(s=>s.Survival.FastTravelInShroud?1:0,(s,v)=>s.Survival.FastTravelInShroud=v!=0,0,1),
+        new(s=>s.TimeAndTravel.UnlimitedTime?1:0,(s,v)=>s.TimeAndTravel.UnlimitedTime=v!=0,0,1),
+        new(s=>s.TimeAndTravel.IncludeDeadlyShroud?1:0,(s,v)=>s.TimeAndTravel.IncludeDeadlyShroud=v!=0,0,1),
+        new(s=>s.TimeAndTravel.FastTravelInShroud?1:0,(s,v)=>s.TimeAndTravel.FastTravelInShroud=v!=0,0,1),
         new(s=>s.MapOnly?1:0,(s,v)=>s.MapOnly=v!=0,0,1),
         new(s=>(int)Math.Round(s.Visibility.WorldFog*10),(s,v)=>s.Visibility.WorldFog=v/10.0,0,1000),
-        new(s=>s.Visibility.MapShroud,(s,v)=>s.Visibility.MapShroud=v,0,100)
+        new(s=>s.Visibility.MapShroud,(s,v)=>s.Visibility.MapShroud=v,0,100),
+        new(s=>s.NoShroud?1:0,(s,v)=>s.NoShroud=v!=0,0,1)
     };
     internal static readonly (string id,string label)[] Actions = {
 ("Toggle","Shroud toggle"),
@@ -130,7 +137,8 @@ new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
             if(separateColor && i>=6 && i<=8)continue;
             var f=Fields[i];
             int want=f.Read(prefs), offset=4*(i+1);
-            if(want!=last[i] || (initial && i==0 && want==0)){
+            if(want!=last[i] || (initial && i==0 && want==0) ||
+               (initial && Id=="continue" && i==1 && want==1)){ // a hidden address stays hidden
                 view.Write(128+offset,Math.Clamp(want,f.Min,f.Max)-f.Min+1);
                 last[i]=want;
             } else if(view.ReadInt32(128+offset)==0){

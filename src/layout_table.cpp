@@ -142,6 +142,24 @@ int64_t ManagerOffset(const std::vector<uint8_t>& code, uint8_t* text, const uin
     return found > 0 && found < 0x10000 ? found : -1;
 }
 
+// ---- building in the Shroud, whose world, the server question, the HUD's timer (checked 2026-12-16: one match each in the
+// 11-04 and the installed game and server) ----
+// BuildCursor_ZoneFlags: exemption found -> bl = 1, else 0; lea rcx, [the Shroud sample]; call Fog_IsClear; test al, al; ...
+constexpr char kBuildFogCall[] = "74 04 B3 01 EB 02 32 DB 48 8D 4D ?? E8 ?? ?? ?? ?? 84 C0 75 ?? 84 DB 75";
+constexpr char kFogIsClear[] = "F3 0F 10 09 B8 01 00 00 00 F3 0F 5C 49 44";
+constexpr char kServerCursor[] = "40 55 41 54 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 41 B8 ?? ?? 00 00 48 8D 95 ?? ?? ?? ?? "
+                                 "4C 8B E1 E8";
+// Hud_SurvivalMeters: the Shroud's parameters copied, call Hud_FogTimer, then the oxygen's are copied for the second call
+constexpr char kFogTimerCall[] = "0F 29 45 40 F2 0F 11 4D 50 E8 ?? ?? ?? ?? 0F 28 44 24 60 48 8D 4D 60";
+constexpr char kTimerBox[] = "DF AE F7 0E 26 79 DD 61"; // the hash of "timerBox", in Hud_FogTimer
+// hidden chat (Radiance's and Embervale Teleport's sites)
+constexpr char kAppend[] = "40 55 56 41 54 41 55 41 57 48 83 EC 30 49 8B 41 08 33 ED";
+constexpr char kSend[] = "4C 8B DC 55 56 57 49 8D AB ?? ?? FF FF 48 81 EC ?? ?? 00 00 0F B6 02 48 8B F2 FF";
+constexpr char kChatAllowed[] = "80 BF ?? ?? ?? ?? 00 75 ?? 80 7A 01 04";
+constexpr char kStoreSite[] = "48 8B 97 ?? ?? ?? ?? 89 4C 24 20 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ??";
+constexpr char kChatPush[] = "C6 06 ?? 8D 87 ?? ?? ?? ?? 89 45 40 48 8B 55 10 48 FF C2 48 89 54 24 50";
+constexpr char kChatTail[] = "48 8D 4E 02 44 88 7E 01 49 8B D4 E8 ?? ?? ?? ?? 8B 44 24 70 89 86 ?? ?? ?? ?? B0 01 89 9E ?? ?? ?? ??";
+
 } // namespace
 
 void ResolveServer(layout::Table& t)
@@ -178,11 +196,49 @@ void ResolveServer(layout::Table& t)
     t.Derived("travel.gate.calls", "travel", R.gateCallCount > 0 ? R.gateCallCount : -1,
               R.gateCallCount < 0 ? "more calls than expected" : "no calls");
     R.travel = t.On("travel");
+    t.Declare("build", "building in the Shroud");
+    uint8_t* site = t.Function("build.fogCall", "build", kBuildFogCall);
+    uint8_t* clear = t.Function("build.fogIsClear", "build", kFogIsClear);
+    R.buildFogCall = site ? site + 12 : nullptr;
+    t.Check("build.fogCall", !site || (clear && t.CallTarget(site + 12) == clear), "the call there is not the Shroud check");
+    R.build = t.On("build");
+    t.Declare("answer", "telling players what this server allows");
+    R.chatAppend = t.Function("chat.append", "answer", kAppend);
+    R.answer = t.On("answer");
 }
 
 void Resolve(layout::Table& t)
 {
     ResolveServer(t);
+    // whose world this is, and the question to a server (server.h)
+    t.Declare("hosting", "telling your own world from a joined one");
+    R.serverCursor = t.Function("ecs.serverCursor", "hosting", kServerCursor);
+    R.hosting = t.On("hosting");
+    t.Declare("ask", "asking the server what it allows");
+    t.Declare("askAll", "asking servers with text chat off");
+    t.Function("chat.send", "ask", kSend);
+    R.sendChat = t.Imm("chat.command.id", "ask", kChatPush, 2, 1, 1, 0xff);
+    const uint64_t tail = t.Imm("chat.command.tail", "ask", kChatTail, 30, 4, 0x100, 0x1000);
+    R.chatTextLength = t.Derived("chat.command.textLength", "ask", tail ? int64_t(tail) - 2 : -1, "no command tail");
+    R.chatAllowed = t.Code1("chat.allowed", "askAll", kChatAllowed, 2, 4, 1, 0x800000);
+    R.clientStore = t.Code1("chat.clientStore", "ask", kStoreSite, 3, 4, 1, 0xffff);
+    {
+        uint8_t* store = t.Src().find ? t.Src().find(kStoreSite) : nullptr;
+        uint8_t* check = t.Src().find ? t.Src().find(kChatAllowed) : nullptr;
+        t.Check("chat.clientStore", store && check && store > check && store - check < 0x100, "the store read is not next to the chat check");
+    }
+    R.clientHandle = t.Code("client.playerHandle", "ask", "39 BF ?? ?? ?? ?? 75 ?? 4C 39 7C 24 58", 2, "8D 9E ?? ?? ?? ?? E9 ?? ?? ?? ?? FF C9", 2,
+                            0x10000, 0x1000000);
+    R.uiClient = t.Fixed("client.uiClient", "ask", 0x1f0, "game client + 0x1f0 = the UI client; no code site found yet");
+    t.Requires("ask", "answer");
+    R.ask = t.On("ask");
+    R.askAll = t.On("askAll");
+    // the HUD's Shroud timer
+    t.Declare("hideTimer", "hiding the Shroud timer");
+    uint8_t* timerSite = t.Function("hud.fogTimerCall", "hideTimer", kFogTimerCall);
+    R.fogTimerCall = timerSite ? timerSite + 9 : nullptr;
+    t.Check("hud.fogTimerCall", !timerSite || t.CountIn(t.CallTarget(timerSite + 9), 0x600, kTimerBox) == 1, "the call there is not the HUD's timer");
+    R.hideTimer = t.On("hideTimer");
     // the Shroud Root's cloud
     t.Declare("roots", "no cloud around Shroud Roots");
     R.stage = t.Function("frame.stage", "roots", kStage);

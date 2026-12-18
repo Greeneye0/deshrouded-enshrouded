@@ -1,4 +1,4 @@
-Deshrouded 1.0.5 for Enshrouded
+Deshrouded 1.0.6 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time
@@ -23,6 +23,10 @@ How to use it
    back as much of the map's Shroud as you like (0% = none, 100% = as in the game).
 5. Only on the map (menu switch, MapOnly in the settings): the World Map and minimap lose the
    Shroud, while the world keeps its fog, timer and fast travel rule as in the game.
+6. No Shroud at all (menu switch, off by default; NoShroud in the settings): everything at once.
+   No fog, unlimited time in deadly Shroud too with no timer on the screen, fast travel, and you
+   can build in the Shroud. The rows under it keep their values for when you switch it off. The
+   other building rules stay: a Flame Altar, no-build zones, the altar limit, enemies nearby.
 
 Install
 -------
@@ -52,7 +56,10 @@ Multiplayer
 The fog and the Root clouds are on your own game, on any server. The timer and fast travel are
 decided where the world runs: by you when you play alone or host (then for everyone in your
 world), by the server on a dedicated server. On a server or host without Deshrouded they stay
-as in the game, although your timer still shows the infinity sign.
+as in the game.
+No Shroud at all: the same goes for building in the Shroud. Everyone who wants to build there needs
+the mod, and a dedicated server needs NoShroud=true in its own deshrouded.ini. Where the server
+leaves something out, the menu says so, and a timer that is running always stays on the screen.
 
 Settings
 --------

@@ -32,18 +32,30 @@ struct Kept {
 };
 Kept* kept = nullptr;
 
+// A block the fog system reads, or the resource it was made from: the same bytes, but the resource's fade pair is other
+// numbers (5, 0.025), where the system's own is tiny (0.002655, 0.05; a share of it when this mod left it thinned). While
+// a world loads a copy of the resource can lie in the heap, below the real block: the scan took that one, thinned it, and
+// the Shroud stayed at full fog although the log said 0% (seen and reproduced 2026-12-17).
+std::atomic<int> scanState{0}; // 0 idle, 1 running, 2 found (in scanFound), 3 not found
+std::atomic<int> scanSkipped{0}; // resource copies passed over by the running scan
+bool SystemFade(const float v[2]) { return v[0] >= 0.0f && v[0] < 0.1f && v[1] >= 0.0f && v[1] <= 1.0f; }
+
 bool BlockAt(const uint8_t* material) {
     // The dangerous Shroud's colour (8bc4e2ff at material + 4), its fade power and the deadly and cloud colours. Not its
     // extinction and density: Kiln's fog registry lets mods and data packs change those (0.35 and 1.0 in the game), and an
     // exact match then found no block at all, so the fog never thinned (FWSWBN, 2026-12-12, after a Kiln update).
     __try {
         if (material[4] != 0x8b || material[5] != 0xc4 || material[6] != 0xe2 || material[7] != 0xff) return false;
-        float extinction, density, power;
+        float extinction, density, power, fade[2];
         std::memcpy(&extinction, material, 4);
         std::memcpy(&density, material + 8, 4);
         std::memcpy(&power, material - kMaterialAt + kPowerAt, 4);
-        return extinction >= 0.0f && extinction < 50.0f && density >= 0.0f && density < 50.0f && power > 0.05f && power < 8.0f &&
-               material[-0x40 + 0x54] == 0xcd && material[-0x40 + 0x64] == 0xff; // (deadly, cloud colours)
+        std::memcpy(fade, material - kMaterialAt + kFadeAt, 8);
+        if (!(extinction >= 0.0f && extinction < 50.0f && density >= 0.0f && density < 50.0f && power > 0.05f && power < 8.0f &&
+              material[-0x40 + 0x54] == 0xcd && material[-0x40 + 0x64] == 0xff)) return false; // (deadly, cloud colours)
+        if (SystemFade(fade)) return true;
+        if (scanState.load() == 1) ++scanSkipped;
+        return false;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -59,11 +71,11 @@ const uint8_t* ScanRegion(const uint8_t* base, size_t size) {
     return nullptr;
 }
 
-std::atomic<int> scanState{0}; // 0 idle, 1 running, 2 found (in scanFound), 3 not found
 std::atomic<float*> scanFound{nullptr};
 std::atomic<bool> stopScan{false};
 void Scan() {
     const ULONGLONG t0 = GetTickCount64();
+    scanSkipped = 0;
     MEMORY_BASIC_INFORMATION m{};
     size_t looked = 0;
     for (uint8_t* a = reinterpret_cast<uint8_t*>(0x10000); !stopScan.load() && VirtualQuery(a, &m, sizeof(m)) == sizeof(m);
@@ -75,8 +87,8 @@ void Scan() {
             scanState.store(2);
             float ext = 0, dens = 0;
             std::memcpy(&ext, hit, 4), std::memcpy(&dens, hit + 8, 4);
-            Log("Shroud fog block found at %p (%zu MB looked through, %llu ms; Shroud extinction %g, density %g%s)", hit - kMaterialAt,
-                looked >> 20, GetTickCount64() - t0, ext, dens, ext == 0.35f && dens == 1.0f ? "" : ": changed by another mod");
+            Log("Shroud fog block found at %p (%zu MB looked through, %llu ms; Shroud extinction %g, density %g%s; %d resource copies passed over)", hit - kMaterialAt,
+                looked >> 20, GetTickCount64() - t0, ext, dens, ext == 0.35f && dens == 1.0f ? "" : ": changed by another mod", scanSkipped.load());
             return;
         }
     }

@@ -51,14 +51,15 @@ LabelFn nextLabel{};                    // the game's label call, past the hook 
 std::atomic<uint8_t*> hudBundle{nullptr}; // the UI bundle, set each frame (Frame)
 
 // The game's label call: the Shroud timer under the compass labels its time (12:00) in the HUD style compassFogTimer.
-// With the timer kept full that label says "∞" instead; every other label goes through untouched.
+// With the timer kept full that label says "∞" instead; every other label goes through untouched, also the oxygen timer's,
+// which has the same style (t_fullFogTimer: only inside the Shroud timer's call, and only while its time is full).
 void LabelHook(uint8_t* label, const Text* words, const uint8_t* style, uint8_t flags) {
     static const Text kInfinity = MakeText("\xE2\x88\x9E");
     const Text* shown = words;
     {
         greeneye::Lease lease; // (an older generation after a hot reload only calls on)
         uint8_t* bundle = hudBundle.load(std::memory_order_relaxed);
-        if (lease && bundle && style == bundle + R.styleFogTimer && g_showInfinity.load(std::memory_order_relaxed) && !g_off.load(std::memory_order_relaxed))
+        if (lease && bundle && style == bundle + R.styleFogTimer && (t_fullFogTimer || !g_nextFogTimer) && g_showInfinity.load(std::memory_order_relaxed) && !g_off.load(std::memory_order_relaxed))
             shown = &kInfinity;
     }
     nextLabel(label, shown, style, flags);
@@ -643,11 +644,37 @@ void LineAt(float x, float y, float w, float h, const std::string& value, uint8_
 }
 
 // ---- the rows ----------------------------------------------------------------------------------------------------
-enum Row { RowEnabled, RowMapOnly, RowFog, RowMapShroud, RowUnlimited, RowDeadly, RowTravel, RowCount };
-constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::MapOnly, text::ShroudFog, text::MapShroud, text::Unlimited, text::AlsoDeadly, text::FastTravel};
+enum Row { RowEnabled, RowNoShroud, RowMapOnly, RowFog, RowMapShroud, RowUnlimited, RowDeadly, RowTravel, RowCount };
+constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::NoShroud, text::MapOnly, text::ShroudFog, text::MapShroud, text::Unlimited, text::AlsoDeadly, text::FastTravel};
 bool IsSwitch(int which) { return which != RowFog && which != RowMapShroud; }
 bool& SwitchOf(Settings& s, int which) {
-    return which == RowEnabled ? s.enabled : which == RowMapOnly ? s.mapOnly : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
+    return which == RowEnabled ? s.enabled : which == RowNoShroud ? s.noShroud : which == RowMapOnly ? s.mapOnly : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
+}
+
+// No Shroud at all sets the rows under it: they show what it makes of them and cannot be changed while it is on.
+bool Locked(const Settings& s, int which) { return s.noShroud && which > RowNoShroud; }
+// The line under the rows: what this server leaves out of No Shroud at all (empty: nothing).
+std::string ServerNote(const Settings& s) {
+    if (!s.enabled || !s.noShroud || !R.hosting) return {};
+    auto state = server::state.load();
+#ifdef DESHROUDED_DEV
+    { // note-silent.request in the mod's folder shows the note in any world (its look, without a server)
+        static ULONGLONG next = 0;
+        static bool show = false;
+        if (GetTickCount64() >= next) {
+            next = GetTickCount64() + 1000;
+            char exe[MAX_PATH]{};
+            GetModuleFileNameA(nullptr, exe, MAX_PATH);
+            std::string path = exe;
+            path = path.substr(0, path.find_last_of('\\') + 1) + "greeneye\\deshrouded\\note-silent.request";
+            show = GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        }
+        if (show) state = server::State::Silent;
+    }
+#endif
+    if (state == server::State::Silent) return words[text::ServerMissing];
+    if (state == server::State::Answered && !server::Has(server::Time | server::Deadly | server::Travel | server::Build)) return words[text::ServerOff];
+    return {};
 }
 
 // A slider row: its range, the setting it moves, the step a drag rounds to, and the value as shown.
@@ -685,11 +712,12 @@ float RoundTo(float v, float step) { return floorf(v / step + 0.5f) * step; }
 
 bool Same(const Settings& a, const Settings& b) {
     return a.enabled == b.enabled && a.fog == b.fog && a.unlimited == b.unlimited && a.deadly == b.deadly && a.travel == b.travel &&
-           a.mapOnly == b.mapOnly && a.mapShroud == b.mapShroud;
+           a.noShroud == b.noShroud && a.mapOnly == b.mapOnly && a.mapShroud == b.mapShroud;
 }
 
 // One controller step on a row.
 void Step(Settings& s, int which, int direction) {
+    if (Locked(s, which)) return;
     if (IsSwitch(which)) SwitchOf(s, which) = !SwitchOf(s, which);
     else {
         float& value = *SliderOf(s, which).value;
@@ -753,7 +781,7 @@ struct Pointer {
 // Draws the panel and takes the mouse's part in it. Sets close when Close was clicked.
 void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close) {
     constexpr float kWidth = 900, kRowHeight = 50, kPad = 24, kValueX = 530, kBar = 250;
-    const float height = 66 + float(RowCount) * kRowHeight + 70;
+    const float height = 66 + float(RowCount) * kRowHeight + 104;
     const float x = 70, y = 230;
     Rect(x, y, kWidth, height, kBackground);
     Rect(x, y, kWidth, 3, kAccent);
@@ -763,7 +791,10 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
     int clickedValue = -1; // a slider's value clicked: its typed field opens
     for (int i = 0; i < RowCount; ++i) {
         const float top = y + 62 + i * kRowHeight;
-        const bool hover = pointer.In(x + 8, top, kWidth - 16, kRowHeight - 4);
+        const bool locked = Locked(s, i);
+        Settings fixed = Effective(s);
+        Settings& v = locked ? fixed : s;
+        const bool hover = !locked && pointer.In(x + 8, top, kWidth - 16, kRowHeight - 4);
         if (padShown && i == row) Rect(x + 8, top, kWidth - 16, kRowHeight - 4, kMark);
         else if (hover || dragging == i) Rect(x + 8, top, kWidth - 16, kRowHeight - 4, kHover);
         const bool lit = hover || dragging == i || (padShown && i == row);
@@ -771,18 +802,18 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
         const float valueX = x + kValueX;
         if (IsSwitch(i)) {
             // a switch: its knob at the right when on
-            bool& on = SwitchOf(s, i);
+            bool& on = SwitchOf(v, i);
             const float w = 64, h = 26, sy = top + 10;
             Rect(valueX, sy, w, h, on ? kAccent : kTrack);
             Rect(on ? valueX + w - h + 3 : valueX + 3, sy + 3, h - 6, h - 6, kWhite);
             LineAt(valueX + w + 16, top + 10, 200, kRowHeight - 14, words[on ? text::On : text::Off], bundle, lit ? kWhite : kMuted);
             if (hover && pointer.pressed) on = !on;
         } else {
-            const SliderSpec spec = SliderOf(s, i);
+            const SliderSpec spec = SliderOf(v, i);
             const float low = spec.low, high = spec.high;
             float& value = *spec.value;
-            if (pointer.pressed && pointer.In(valueX - 10, top, kBar + 16, kRowHeight - 4)) dragging = i;
-            if (pointer.pressed && pointer.In(valueX + kBar + 6, top, kWidth - kValueX - kBar - 14, kRowHeight - 4)) clickedValue = i;
+            if (hover && pointer.pressed && pointer.In(valueX - 10, top, kBar + 16, kRowHeight - 4)) dragging = i;
+            if (hover && pointer.pressed && pointer.In(valueX + kBar + 6, top, kWidth - kValueX - kBar - 14, kRowHeight - 4)) clickedValue = i;
             if (dragging == i && pointer.have)
                 value = Clamp(ValueOf(i, Clamp((pointer.x - valueX) / kBar, 0, 1)), low, high);
             const float fraction = Clamp(BarOf(i, value), 0, 1);
@@ -795,6 +826,7 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
         }
     }
     EditClicks(s, pointer.pressed, clickedValue);
+    LineAt(x + kPad, y + height - 94, kWidth - 2 * kPad, 30, ServerNote(s), bundle, kAccent);
     {
         // Close, with the key that also closes
         const float bw = 190, bh = 40, bx = x + kWidth - kPad - bw, by = y + height - 56;
@@ -1075,6 +1107,7 @@ void Frame() {
         dirty |= controls.Field(5,current.mapOnly);
         dirty |= controls.Field(6,current.fog,0,1000,10);
         dirty |= controls.Field(7,current.mapShroud,0,100);
+        dirty |= controls.Field(8,current.noShroud);
         current.fog=FogRound(current.fog);
         if(dirty) SaveSettings(current);
         controls.Key(0,fileToggle,keys.toggle);

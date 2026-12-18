@@ -181,7 +181,7 @@ void SliderRow(uint8_t* config, const std::string& label, float low, float high,
 }
 
 // Draws the panel and takes the mouse's part in it. Sets close when Close was clicked.
-inline float PanelHeight() { return kTitle + float(RowCount) * (kRow + kGap) + 150; }
+inline float PanelHeight() { return kTitle + float(RowCount) * (kRow + kGap) + 184; }
 void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close) {
     const float height = PanelHeight();
     const float x = kPanelX, y = kPanelY;
@@ -209,7 +209,10 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
         const float top = y + kTitle + i * (kRow + kGap), rowX = x + kRowX;
         // (each row's hover and click reach half way across the gaps around it: in the gap no row lit, and the light
         // blinked off and on crossing rows over the map, 2026-12-13)
-        const bool hover = pointer.In(rowX, top - kGap * 0.5f, kRowW, kRow + kGap);
+        const bool locked = Locked(s, i); // (No Shroud at all decides it: shown as it makes it, not changed)
+        Settings fixed = Effective(s);
+        Settings& v = locked ? fixed : s;
+        const bool hover = !locked && pointer.In(rowX, top - kGap * 0.5f, kRowW, kRow + kGap);
         // The highlight is drawn on every row, clear where nothing is lit: the game places the panel's pieces by their
         // order, and one appearing or going (the light moving between rows) shifted every piece after it for a frame, the
         // rows a slot down, Close in a corner, the sliders as bare numbers (the flicker and the mark in the screen's top
@@ -217,30 +220,32 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
         const bool lit = (padShown && i == row) || hover || dragging == i;
         Picture(rowX, top, kRowW, kRow, bundle, at.gradient,
                 UiColour(bundle, at.highlightColour, !lit ? 0.0f : padShown && i == row ? 0.9f : 0.6f));
-        const bool clickValue = pointer.pressed && pointer.In(rowX + kRowW * 0.47f, top - kGap * 0.5f, kRowW * 0.53f, kRow + kGap);
+        const bool clickValue = hover && pointer.pressed && pointer.In(rowX + kRowW * 0.47f, top - kGap * 0.5f, kRowW * 0.53f, kRow + kGap);
         if (IsSwitch(i)) {
-            bool& on = SwitchOf(s, i);
+            bool& on = SwitchOf(v, i);
             uint8_t* desc = switchRows[i];
             // the game's own order, Off then On, with the one in use chosen: its arrow then points at the other (Off ›, ‹ On)
             OptionRow(desc, words[kRowNames[i]], words[text::Off], words[text::On]);
+            desc[kOptionInteractive] = locked ? 0 : 1;
             if (clickValue) on = !on;
             uint8_t value = on ? 1 : 0;
             Box box(rowX, top, kRowW, kRow);
             option(desc, &value);
         } else {
-            const SliderSpec spec = SliderOf(s, i);
+            const SliderSpec spec = SliderOf(v, i);
             const float low = spec.low, high = spec.high;
             float& value = *spec.value;
             const float left = rowX + kRowW * (1.0f - kSliderFactor) + kStartInset, right = rowX + kRowW - kEndGap - kValueCol - 3.0f;
             const float column = rowX + kRowW - kEndGap - kValueCol; // the value's column (click it to type a value)
-            if (pointer.pressed && pointer.In(left - 10, top, right - left + 16, kRow)) dragging = i;
-            if (pointer.pressed && pointer.In(right + 6, top, rowX + kRowW - right - 6, kRow)) clickedValue = i;
+            if (hover && pointer.pressed && pointer.In(left - 10, top, right - left + 16, kRow)) dragging = i;
+            if (hover && pointer.pressed && pointer.In(right + 6, top, rowX + kRowW - right - 6, kRow)) clickedValue = i;
             if (dragging == i && pointer.have && right > left)
                 value = Clamp(ValueOf(i, Clamp((pointer.x - left) / (right - left), 0, 1)), low, high);
             uint8_t* config = sliderRows[i];
             ShowValue(number, sizeof(number), i, value);
             // the game's slider gets the bar position (0..1): the fog row's bar is on BarOf's square-root scale
             SliderRow(config, words[kRowNames[i]], 0.0f, 1.0f, number);
+            config[kSliderInteractive] = locked ? 0 : 1;
             float shown = Clamp(BarOf(i, value), 0, 1);
             int state = 0;
             {
@@ -253,10 +258,15 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
                 Rect(column - 8, top + kRow - 9, kValueCol + 16, 2, field ? 0xffd8d0c0u : 0x00d8d0c0u);
             }
             Styled(column, top + 14, kValueCol, kRow - 20, ValueText(i, number), bundle, styleAt, Right);
+            // locked: dimmed by a veil in the panel's colour (the label keeps its style's colour whatever it is given,
+            // seen 2026-12-16); always drawn, clear when not locked
+            Rect(column - 8, top + 7, kValueCol + 16, kRow - 14, locked ? 0xa0402a28u : 0x00402a28u);
         }
     }
     EditClicks(s, pointer.pressed, clickedValue);
     if (hints) *hints = hintsBefore;
+    // what this server leaves out (an empty line otherwise: the same pieces are always drawn, see above)
+    Styled(x + kRowX, y + kTitle + float(RowCount) * (kRow + kGap) + 4, kRowW, 30, ServerNote(s), bundle, styleAt, Centre);
     {
         // Close: the dialogs' stone button, centred under the rows (as Find's Cancel); Esc or B close as well
         const float bw = 220, bh = 52, bx = x + (kWidth - bw) * 0.5f, by = y + height - bh - 64;

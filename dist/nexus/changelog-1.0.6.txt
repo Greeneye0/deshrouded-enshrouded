@@ -1,0 +1,3 @@
+New switch No Shroud at all (in the Alt+F7 menu and in Kiln, off by default): no fog, unlimited time in deadly Shroud too with no timer on the screen, fast travel, and building in the Shroud. The other switches keep their values for when you turn it off. Suggested by tyberis11.
+In multiplayer, building in the Shroud and the timer are decided where the world runs: a dedicated server needs Deshrouded with NoShroud=true in its own deshrouded.ini, and the menu says when the server leaves something out.
+Optional Kiln settings are grouped into sections, with pictures for No Shroud at all and Only on the map.
