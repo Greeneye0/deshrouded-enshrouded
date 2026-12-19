@@ -1,6 +1,6 @@
 {
   "id": "deshrouded-controls",
-  "name": "Deshrouded Settings",
+  "name": "Deshrouded",
   "author": "GreeneyeDS",
   "url": "https://www.nexusmods.com/enshrouded/mods/518",
   "side": "client",
@@ -11,7 +11,7 @@
   "apiVersion": "0.2",
   "version": "1.0.5",
   "entryAssembly": "DeshroudedControls.dll",
-  "description": "Adds Deshrouded's settings and keys to Kiln. The mod also works without this. Adjust Shroud fog, time limits and fast travel.",
+  "description": "Customize Shroud fog density, survival time limits, and fast travel restrictions.",
   "dependencies": {
     "kiln": ">=0.2.0-dev.33.7"
   }
