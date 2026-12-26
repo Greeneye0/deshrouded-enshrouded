@@ -302,7 +302,9 @@ struct Repeat {
 // rest of the keyboard goes on to the game: the player can keep walking. Nothing of the game's is changed, so there
 // is nothing to put back but the window procedure.
 HWND filteredWindow = nullptr;
-WNDPROC previousWindowProc = nullptr;
+LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp);
+greeneye::WindowChain windowChain{&PanelWindowProc}; // (kept while another mod's procedure is in front of ours)
+greeneye::OneMenu oneMenu; // opening this menu closes another mod's, and the other way round
 std::atomic<bool> capture{false};       // the panel is open: the mouse and Esc are ours
 std::atomic<bool> escapeHeld{false};    // an Esc press we took is still down
 std::atomic<bool> escapePressed{false}; // Esc went down while the panel was open
@@ -362,11 +364,7 @@ std::atomic<bool> overMap{false};
 std::atomic<int> panelLeft{0}, panelTop{0}, panelRight{0}, panelBottom{0}; // the panel, in window pixels
 std::atomic<LPARAM> parkedAt{0}; // where the game is told the cursor is meanwhile: the panel's heading, in window pixels
 constexpr wchar_t kPanelOverMapProp[] = L"Greeneye.PanelOverMap"; // (on the game's window: The Worst Map Mod reads it)
-// The Worst Map Mod stamps this when its own Settings opens over the panel: one settings card at a time, the panel
-// closes (it sat there and the map's flickered, 2026-12-13). The stamp seen when the panel opened is not a new one.
-constexpr wchar_t kOtherSettingsProp[] = L"Greeneye.OtherSettingsOpened";
-uintptr_t otherSettingsSeen = 0;
-LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+LRESULT CALLBACK PanelMessages(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
     const bool panel = capture.load(std::memory_order_relaxed) && GetTickCount64() - lastFrame.load(std::memory_order_relaxed) < 1000;
     // (every move is given to it as a move to the panel's heading, where nothing lights: a spot off the window, or "the
     // mouse left", it took as the corner now and then, a white mark flashing at the top left, 2026-12-13)
@@ -378,7 +376,7 @@ LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
                my >= panelTop.load(std::memory_order_relaxed) && my < panelBottom.load(std::memory_order_relaxed);
     };
     if (panel && overMap.load(std::memory_order_relaxed) && message == WM_MOUSEMOVE && inPanel())
-        return CallWindowProcW(previousWindowProc, hwnd, message, wp, parkedAt.load(std::memory_order_relaxed));
+        return CallWindowProcW(windowChain.Next(), hwnd, message, wp, parkedAt.load(std::memory_order_relaxed));
     const bool editing = panel && editRow.load(std::memory_order_relaxed) >= 0;
     if (editing && (message == WM_KEYDOWN || message == WM_SYSKEYDOWN || message == WM_CHAR || message == WM_SYSCHAR)) return 0;
     if ((message == WM_KEYUP || message == WM_SYSKEYUP) && wp != VK_ESCAPE && Release(takenMessage, unsigned(wp))) return 0;
@@ -415,7 +413,7 @@ LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
                         if ((mouse.usButtonFlags & kUp[i]) && (rawUpOwed.load() & (1u << i))) give |= 1u << i;
                     if (give) {
                         rawUpOwed &= ~give;
-                        return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp); // a release the game is owed
+                        return CallWindowProcW(windowChain.Next(), hwnd, message, wp, lp); // a release the game is owed
                     }
                     return DefWindowProcW(hwnd, message, wp, lp); // (raw input must still be cleaned up)
                 }
@@ -425,7 +423,7 @@ LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
                     return DefWindowProcW(hwnd, message, wp, lp);
                 if (input.header.dwType == RIM_TYPEKEYBOARD && input.data.keyboard.VKey == VK_ESCAPE) {
                     const bool down = (input.data.keyboard.Flags & RI_KEY_BREAK) == 0;
-                    if (down && !panel) return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp); // a new press after closing
+                    if (down && !panel) return CallWindowProcW(windowChain.Next(), hwnd, message, wp, lp); // a new press after closing
                     if (down) escapePressed = true, escapeHeldSince = GetTickCount64();
                     escapeHeld = down;
                     return DefWindowProcW(hwnd, message, wp, lp);
@@ -434,7 +432,7 @@ LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         }
         if ((message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP) && wp == VK_ESCAPE) {
             const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-            if (down && !panel) return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp);
+            if (down && !panel) return CallWindowProcW(windowChain.Next(), hwnd, message, wp, lp);
             if (down) escapePressed = true, escapeHeldSince = GetTickCount64();
             escapeHeld = down;
             return 0;
@@ -450,7 +448,7 @@ LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
         if (message == WM_LBUTTONUP) mouseDown = false;
         if (owed && (messageUpOwed.load() & owed)) {
             messageUpOwed &= ~owed;
-            return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp);
+            return CallWindowProcW(windowChain.Next(), hwnd, message, wp, lp);
         }
         switch (message) {
         case WM_LBUTTONDOWN: mouseDown = true; return 0;
@@ -463,7 +461,11 @@ LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) 
             return 0;
         }
     }
-    return CallWindowProcW(previousWindowProc, hwnd, message, wp, lp);
+    return CallWindowProcW(windowChain.Next(), hwnd, message, wp, lp);
+}
+
+LRESULT CALLBACK PanelWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+    return windowChain.Handle(hwnd, message, wp, lp, &PanelMessages);
 }
 
 HWND GameWindow() {
@@ -491,9 +493,8 @@ HWND GameWindow() {
 void RestoreWindowProc() {
     if (filteredWindow) RemovePropW(filteredWindow, kPanelOverMapProp);
     overMap = false;
-    if (filteredWindow && reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC)) == &PanelWindowProc)
-        SetWindowLongPtrW(filteredWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(previousWindowProc));
-    filteredWindow = nullptr;
+    windowChain.Leave(); // (behind another mod's it stays, and Frame tries again)
+    filteredWindow = windowChain.Window();
     escapeHeld = false;
 }
 
@@ -503,13 +504,7 @@ bool TakeMouse(bool take) {
         if (capture.load()) return true;
         HWND hwnd = GameWindow();
         if (!hwnd) return false;
-        const auto previous = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(hwnd, GWLP_WNDPROC));
-        if (!previous) return false;
-        if (previous != &PanelWindowProc) {
-            previousWindowProc = previous;
-            SetLastError(0);
-            if (!SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&PanelWindowProc)) && GetLastError()) return false;
-        }
+        if (!windowChain.Join(hwnd)) return false;
         filteredWindow = hwnd;
         mouseDx = 0, mouseDy = 0;
         mouseDown = false;
@@ -527,25 +522,13 @@ bool TakeMouse(bool take) {
     return false;
 }
 
-// While the panel is open its window procedure must stay on top. Another mod can take it away: the map mod's minimap
-// hooks the window while Alt is held and, when Alt comes up (Alt+F7 opens this menu), puts the game's own back
-// without looking whether it is still on top, which drops ours with it (no mouse, no Esc). So when the game's own is
-// on top again, ours goes back above it. Never above another mod's procedure: that one may already lead to ours.
+// While the panel is open its window procedure must stay in the chain. Another mod can take it away: the map mod's
+// minimap hooks the window while Alt is held and, when Alt comes up (Alt+F7 opens this menu), puts the game's own back
+// without looking whether it is still on top, which drops ours with it (no mouse, no Esc). Then ours goes back in.
 void KeepMouse() {
-    if (!filteredWindow) return;
-    const auto current = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC));
-    if (!current || current == &PanelWindowProc) return;
-    HMODULE owner = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(current), &owner) ||
-        owner != GetModuleHandleW(nullptr))
-        return; // (another mod's: leave the chain as it is)
-    previousWindowProc = current;
-    SetLastError(0);
-    if (SetWindowLongPtrW(filteredWindow, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&PanelWindowProc)) || !GetLastError()) {
-        static int told = 0;
-        if (told++ < 3) Log("the menu's mouse and Esc were taken from it by another mod's window hook; taken back");
-    }
+    if (!windowChain.Keep()) return;
+    static int told = 0;
+    if (told++ < 3) Log("the menu's mouse and Esc were taken from it by another mod's window hook; taken back");
 }
 
 #ifdef DESHROUDED_DEV
@@ -887,7 +870,7 @@ void Draw(Settings& s, bool& close) {
                                                       reinterpret_cast<LPCSTR>(current), &module))
                         GetModuleFileNameA(module, owner, MAX_PATH);
                     if (!ours) Log("dev mouse: the window procedure is %p in %s (ours %p, previous %p)", reinterpret_cast<void*>(current), owner,
-                                   reinterpret_cast<void*>(&PanelWindowProc), reinterpret_cast<void*>(previousWindowProc));
+                                   reinterpret_cast<void*>(&PanelWindowProc), reinterpret_cast<void*>(windowChain.Next()));
                     Log("dev mouse: raw %d (absolute %d), moved %ld,%ld, cursor %.0f,%.0f, screen %.0f,%.0f %.0fx%.0f, scale %.3f, capture %d, hook ours %d, window %p",
                         rawMice.exchange(0), absoluteMoves.exchange(0), sumX, sumY, cursorX, cursorY, screen[0], screen[1], screen[2], screen[3],
                         scale, int(capture.load()), int(ours), static_cast<void*>(filteredWindow));
@@ -928,13 +911,6 @@ void Draw(Settings& s, bool& close) {
             }
             pointer.have = true;
             pointer.gameCursor = gameCursor;
-            if (filteredWindow) {
-                const auto stamp = reinterpret_cast<uintptr_t>(GetPropW(filteredWindow, kOtherSettingsProp));
-                if (stamp != otherSettingsSeen) {
-                    otherSettingsSeen = stamp;
-                    if (gameCursor) close = true;
-                }
-            }
             if (gameCursor && client.right > 0 && client.bottom > 0 && screen[2] > 4 && screen[3] > 4) {
                 const float hx = native::kPanelX + native::kWidth * 0.5f, hy = native::kPanelY + 30.0f; // (the heading)
                 parkedAt = MAKELPARAM(int((hx - screen[0]) * client.right / screen[2]), int((hy - screen[1]) * client.bottom / screen[3]));
@@ -1075,11 +1051,7 @@ void Open() {
         Log("the menu could not take the mouse (the game's window was not found)");
         return;
     }
-    if (filteredWindow) {
-        otherSettingsSeen = reinterpret_cast<uintptr_t>(GetPropW(filteredWindow, kOtherSettingsProp));
-        // (the moment it opened: The Worst Map Mod closes its own Settings once for it)
-        SetPropW(filteredWindow, L"Greeneye.PanelOpenedAt", reinterpret_cast<HANDLE>(uintptr_t(GetTickCount64() | 1)));
-    }
+    oneMenu.Opened(filteredWindow); // (The Worst Map Mod closes its own Settings once for it)
     open = true;
     mouseWas = true; // a button held now is not a click on the panel
     padShown = false;
@@ -1213,6 +1185,7 @@ void Frame() {
             if (canDraw && (playing || onMap) && !open) {
                 devHold = true;
                 open = true; // (Open() takes the mouse, which needs focus)
+                oneMenu.Opened(GameWindow());
                 padShown = true;
                 repeatUp.was = repeatDown.was = repeatLeft.was = repeatRight.was = closeWas = acceptWas = true;
                 Log("dev: menu-open.request taken");
@@ -1227,6 +1200,11 @@ void Frame() {
 #endif
     // the game opened a screen of its own (the backpack, the map, a dialog): the panel gives way
     // (not on focus loss: Alt-Tab away and back finds the panel as it was; meanwhile it takes no input, see focused)
+    // another mod's settings opened: this menu gives way
+    if (open && oneMenu.OtherOpened()) {
+        Log("the menu closed: another mod's settings opened");
+        Close();
+    }
     if (open && (!canDraw || !(playing || onMap))) Close();
 
     if (open && capture.load()) KeepMouse();

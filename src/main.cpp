@@ -15,6 +15,7 @@
 #include "greeneye.h"
 #include "hidden_chat.h"
 #include "input_binds.h"
+#include "window_chain.h"
 #include "strings.h"
 #include "shared_state.h"
 #include "kiln_controls.h"
