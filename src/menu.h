@@ -1,7 +1,8 @@
 // The Deshrouded menu and hotkeys. Included inside main.cpp's namespace, after the settings and Peek.
 //
 // Radiance's menu (the same code, its rows changed): a panel at the left of the screen, drawn with the game's own UI
-// calls inside the in-game UI pass. It is used with the mouse: click a switch, drag Shroud fog, click Close (or press
+// calls inside the in-game UI pass; beside it a second frame says what the setting pointed at does (explain.h).
+// It is used with the mouse: click a switch, drag Shroud fog, click Close (or press
 // Esc). A controller moves through it with the D-pad. Every change is applied at once and written to deshrouded.ini.
 //
 // The mouse and Esc: while the panel is open, a window procedure in front of the game's takes the raw mouse (so the
@@ -535,12 +536,13 @@ void KeepMouse() {
 // dev: a cursor without the mouse ("x y", UI units, in the file greeneye\deshrouded\cursor)
 std::atomic<int> testCursorX{-1}, testCursorY{-1};
 std::atomic<ULONGLONG> testCursorUntil{0};
+std::atomic<int> testPress{0}; // frames it is pressed
 #endif
 
 // ---- words -----------------------------------------------------------------------------------------------------
 std::atomic<int> forcedLanguage{-1}, detectedLanguage{-1};
 ULONGLONG nextWords = 0;
-std::string words[text::IdCount];
+std::string words[text::IdCount], subNames[2]; // (the game reads them while it draws: only written when one changes)
 
 uint32_t Fnv1a32(const uint8_t* p, size_t n) {
     uint32_t h = 0x811c9dc5u;
@@ -557,6 +559,9 @@ std::string GameText(const uint8_t* bundle, int64_t at) {
     return std::string(result.bytes, result.length);
 }
 
+void Set(std::string& word, const std::string& now) {
+    if (word != now) word = now;
+}
 // Once a second: the game's language (it can change while the game runs) and the words in it.
 void RefreshWords(const uint8_t* bundle) {
     const ULONGLONG now = GetTickCount64();
@@ -570,8 +575,9 @@ void RefreshWords(const uint8_t* bundle) {
         std::string word;
         // the game's own word, unless the ini asks for another language than the game's
         if (forced < 0 || forced == detectedLanguage.load()) word = GameText(bundle, gameTextAt[id]);
-        words[id] = word.empty() ? text::Get(text::Lang(use), text::Id(id)) : word;
+        Set(words[id], word.empty() ? text::Get(text::Lang(use), text::Id(id)) : word);
     }
+    Set(subNames[0], help::kSub + words[text::AlsoDeadly]), Set(subNames[1], help::kSub + words[text::CountEarlier]);
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------------------
@@ -586,14 +592,19 @@ struct Widget {
     alignas(16) uint8_t raw[0x80]{};
     void* handle() { return Field<void*>(raw, 8); }
 };
-// A positioned child of the current widget.
+#include "ui_frame.h"
+// A positioned child of the current widget; its key says which piece it is in every pass (ui_frame.h).
 struct Box {
     Widget widget;
-    Box(float x, float y, float w, float h) {
-        begin(widget.raw, 0);
+    Box(uint64_t key, float x, float y, float w, float h) {
+        begin(widget.raw, key);
         setSize(widget.handle(), Pack(w, h));
         Field<uint64_t>(widget.handle(), 0x70) = Pack(x, y);
+#ifdef DESHROUDED_DEV
+        CheckPlace(static_cast<float*>(static_cast<void*>(static_cast<uint8_t*>(widget.handle()) + 0x114)), x, y, w, h);
+#endif
     }
+    Box(Piece piece, float x, float y, float w, float h) : Box(Key(piece, x, y, w, h), x, y, w, h) {}
     ~Box() { end(widget.raw); }
 };
 // colour: 0xAABBGGRR
@@ -608,34 +619,50 @@ void Fill(Box& box, uint32_t colour) {
     drawImage(box.widget.raw, static_cast<float*>(static_cast<void*>(static_cast<uint8_t*>(box.widget.handle()) + 0x114)), &image, &packed);
 }
 void Rect(float x, float y, float w, float h, uint32_t colour) {
-    Box box(x, y, w, h);
+    Box box(kRect, x, y, w, h);
     Fill(box, colour);
 }
 // (the label reads "<" as markup: text between < > draws nothing)
-void Line(const std::string& value, uint8_t* bundle, uint32_t colour) {
+void Line(const std::string& value, uint8_t* bundle, uint32_t colour, bool right = false) {
     const Text t = MakeText(value.c_str());
     alignas(16) uint8_t buffer[0x400]{};
     beginLabel(buffer, &t, bundle + styleAt, 0); // the style is only pointed at, never copied
+    if (right)
+        if (auto* handle = Field<uint8_t*>(buffer, 8)) Field<uint16_t>(handle, 0x6c) = 0x0203, Field<uint64_t>(handle, 0x90) = Pack(1.0f, 0.0f);
     buffer[0x3d] = 1;
+    if (right) Field<uint16_t>(buffer, 0x38) = 0x0203, buffer[0x96] |= 1; // as the number beside the game's sliders
     Field<uint32_t>(buffer, 0xb0) = colour;
     Field<float>(buffer, 0xb4) = 1;
+    buffer[0xd4] |= 1; // the color is set (without it the text comes in the style's own)
+    Field<uint16_t>(buffer, 0x90) |= 0x40;
+    Field<uint16_t>(buffer, 0x92) = 0;
     endLabel(buffer);
 }
-void LineAt(float x, float y, float w, float h, const std::string& value, uint8_t* bundle, uint32_t colour) {
-    Box box(x, y, w, h);
-    Line(value, bundle, colour);
+void LineAt(float x, float y, float w, float h, const std::string& value, uint8_t* bundle, uint32_t colour, bool right = false) {
+    Box box(kText, x, y, w, h);
+    Line(value, bundle, colour, right);
 }
 
 // ---- the rows ----------------------------------------------------------------------------------------------------
-enum Row { RowEnabled, RowNoShroud, RowMapOnly, RowFog, RowMapShroud, RowUnlimited, RowDeadly, RowTravel, RowCount };
-constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::NoShroud, text::MapOnly, text::ShroudFog, text::MapShroud, text::Unlimited, text::AlsoDeadly, text::FastTravel};
+enum Row { RowEnabled, RowNoShroud, RowMapOnly, RowFog, RowMapShroud, RowUnlimited, RowDeadly, RowTravel, RowKeep, RowArea, RowEarlier, RowCount };
+static_assert(int(help::RowCount) == int(RowCount) && int(help::Keep) == int(RowKeep) && int(help::Unlimited) == int(RowUnlimited));
+constexpr text::Id kRowNames[RowCount] = {text::Deshrouded, text::NoShroud, text::MapOnly, text::ShroudFog, text::MapShroud, text::Unlimited, text::AlsoDeadly, text::FastTravel, text::KeepCleared, text::WholeArea, text::CountEarlier};
 bool IsSwitch(int which) { return which != RowFog && which != RowMapShroud; }
 bool& SwitchOf(Settings& s, int which) {
-    return which == RowEnabled ? s.enabled : which == RowNoShroud ? s.noShroud : which == RowMapOnly ? s.mapOnly : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : s.deadly;
+    return which == RowEnabled ? s.enabled : which == RowNoShroud ? s.noShroud : which == RowMapOnly ? s.mapOnly : which == RowUnlimited ? s.unlimited : which == RowTravel ? s.travel : which == RowKeep ? s.keepCleared : which == RowArea ? s.wholeArea : which == RowEarlier ? s.earlier : s.deadly;
 }
 
+// A setting that belongs to the one above it stands a little to the right.
+const std::string& RowName(int which) { return which == RowDeadly ? subNames[0] : which == RowEarlier ? subNames[1] : words[kRowNames[which]]; }
+
 // No Shroud at all sets the rows under it: they show what it makes of them and cannot be changed while it is on.
-bool Locked(const Settings& s, int which) { return s.noShroud && which > RowNoShroud; }
+// Whole areas need the cleared Shroud kept, the same way. Which roots count belongs to Shroud Root Progress, and on someone
+// else's world it is their choice.
+bool Joined() { return server::state.load() != server::State::Here; }
+bool Locked(const Settings& s, int which) {
+    if (which == RowEarlier) return !s.wholeArea || Joined();
+    return which == RowKeep ? s.wholeArea : s.noShroud && which > RowNoShroud && which != RowArea;
+}
 // The line under the rows: what this server leaves out of No Shroud at all (empty: nothing).
 std::string ServerNote(const Settings& s) {
     if (!s.enabled || !s.noShroud || !R.hosting) return {};
@@ -685,6 +712,12 @@ ULONGLONG devRequestAt = 0; // dev: next look for the request files
 int row = 0;           // the controller's marked row
 bool padShown = false; // the controller is in use: its row is marked
 int dragging = -1;     // the slider row the mouse holds
+int explained = 0;     // the row the pane beside the rows is about: the last one pointed at
+int alone = -1;        // the row whose change is to be seen in the world or on the map: only it is drawn, the rest would cover that
+int justChanged = -1;  // set until aloneUntil by a controller's step
+ULONGLONG aloneUntil = 0;
+float screenWidth = 1920, screenHeight = 1080; // UI units
+bool placeCursor = false;
 bool mouseWas = false;
 float cursorX = 0, cursorY = 0; // the panel's own cursor, UI units
 Repeat repeatUp, repeatDown, repeatLeft, repeatRight;
@@ -695,7 +728,7 @@ float RoundTo(float v, float step) { return floorf(v / step + 0.5f) * step; }
 
 bool Same(const Settings& a, const Settings& b) {
     return a.enabled == b.enabled && a.fog == b.fog && a.unlimited == b.unlimited && a.deadly == b.deadly && a.travel == b.travel &&
-           a.noShroud == b.noShroud && a.mapOnly == b.mapOnly && a.mapShroud == b.mapShroud;
+           a.noShroud == b.noShroud && a.keepCleared == b.keepCleared && a.wholeArea == b.wholeArea && a.earlier == b.earlier && a.mapOnly == b.mapOnly && a.mapShroud == b.mapShroud;
 }
 
 // One controller step on a row.
@@ -761,27 +794,34 @@ struct Pointer {
     bool In(float left, float top, float w, float h) const { return have && x >= left && x < left + w && y >= top && y < top + h; }
 };
 
+#include "explain.h"
+
 // Draws the panel and takes the mouse's part in it. Sets close when Close was clicked.
 void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close) {
-    constexpr float kWidth = 900, kRowHeight = 50, kPad = 24, kValueX = 530, kBar = 250;
-    const float height = 66 + float(RowCount) * kRowHeight + 104;
-    const float x = 70, y = 230;
-    Rect(x, y, kWidth, height, kBackground);
-    Rect(x, y, kWidth, 3, kAccent);
-    LineAt(x + kPad, y + 18, kWidth - 2 * kPad, 34, "DESHROUDED", bundle, kAccent);
+    constexpr float kWidth = kPanelWidth, kRowHeight = 50, kPad = 24, kValueX = 450, kBar = 200;
+    const float height = PanelHeight();
+    const float x = kPanelX, y = PanelTop();
+    BeginRows(pointer);
+    if (alone < 0) {
+        Rect(x, y, kWidth, height, kBackground);
+        Rect(x, y, kWidth, 3, kAccent);
+        LineAt(x + kPad, y + 18, kWidth - 2 * kPad, 34, "DESHROUDED", bundle, kAccent);
+    }
     char number[32];
-    if (!pointer.down) dragging = -1;
     int clickedValue = -1; // a slider's value clicked: its typed field opens
     for (int i = 0; i < RowCount; ++i) {
+        if (alone >= 0 && i != alone) continue;
         const float top = y + 62 + i * kRowHeight;
         const bool locked = Locked(s, i);
+        PointedAt(i, pointer.In(x + 8, top, kWidth - 16, kRowHeight - 4));
+        if (alone == i) Rect(x, top - 4, kWidth, kRowHeight + 4, kBackground);
         Settings fixed = Effective(s);
         Settings& v = locked ? fixed : s;
         const bool hover = !locked && pointer.In(x + 8, top, kWidth - 16, kRowHeight - 4);
         if (padShown && i == row) Rect(x + 8, top, kWidth - 16, kRowHeight - 4, kMark);
         else if (hover || dragging == i) Rect(x + 8, top, kWidth - 16, kRowHeight - 4, kHover);
         const bool lit = hover || dragging == i || (padShown && i == row);
-        LineAt(x + kPad, top + 10, kValueX - kPad - 8, kRowHeight - 14, words[kRowNames[i]], bundle, lit ? kWhite : kMuted);
+        LineAt(x + kPad, top + 10, kValueX - kPad - 8, kRowHeight - 14, RowName(i), bundle, lit ? kWhite : kMuted);
         const float valueX = x + kValueX;
         if (IsSwitch(i)) {
             // a switch: its knob at the right when on
@@ -809,8 +849,8 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
         }
     }
     EditClicks(s, pointer.pressed, clickedValue);
-    LineAt(x + kPad, y + height - 94, kWidth - 2 * kPad, 30, ServerNote(s), bundle, kAccent);
-    {
+    if (alone < 0) {
+        LineAt(x + kPad, y + height - 94, kWidth - 2 * kPad, 30, ServerNote(s), bundle, kAccent);
         // Close, with the key that also closes
         const float bw = 190, bh = 40, bx = x + kWidth - kPad - bw, by = y + height - 56;
         const bool over = pointer.In(bx, by, bw, bh);
@@ -818,6 +858,11 @@ void DrawPanel(uint8_t* bundle, Settings& s, const Pointer& pointer, bool& close
         LineAt(bx + 18, by + 7, bw - 24, bh - 10, words[text::Close], bundle, over ? kWhite : kMuted);
         LineAt(x + kPad, by + 7, kWidth - bw - 3 * kPad, bh - 10, "Esc", bundle, kMuted);
         if (over && pointer.pressed) close = true;
+        if (const float side = ExplainWidth()) {
+            Rect(kExplainX, y, side, height, kBackground);
+            Rect(kExplainX, y, side, 3, kAccent);
+            Explain(bundle, s, kExplainX, y, side, height);
+        }
     }
 }
 
@@ -839,10 +884,116 @@ struct Parent {
     ~Parent() { end(widget.raw); }
 };
 
+// The panel's cursor, once a frame, and whether the mouse is down on it.
+void MovePointer(Pointer& pointer, const float* screen) {
+    RECT client{};
+    const float scale = filteredWindow && GetClientRect(filteredWindow, &client) && client.right > 0 ? screen[2] / float(client.right) : 1.0f;
+    const long dx = mouseDx.exchange(0), dy = mouseDy.exchange(0);
+#ifdef DESHROUDED_DEV
+    {
+        static ULONGLONG nextMouseLog = 0;
+        static long sumX = 0, sumY = 0;
+        sumX += dx, sumY += dy;
+        if (GetTickCount64() >= nextMouseLog) {
+            nextMouseLog = GetTickCount64() + 1000;
+            const auto current = filteredWindow ? reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC)) : nullptr;
+            const bool ours = current == &PanelWindowProc;
+            char owner[MAX_PATH] = "?";
+            HMODULE module = nullptr;
+            if (current && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                              reinterpret_cast<LPCSTR>(current), &module))
+                GetModuleFileNameA(module, owner, MAX_PATH);
+            if (!ours) Log("dev mouse: the window procedure is %p in %s (ours %p, previous %p)", reinterpret_cast<void*>(current), owner,
+                           reinterpret_cast<void*>(&PanelWindowProc), reinterpret_cast<void*>(windowChain.Next()));
+            Log("dev mouse: raw %d (absolute %d), moved %ld,%ld, cursor %.0f,%.0f, screen %.0f,%.0f %.0fx%.0f, scale %.3f, capture %d, hook ours %d, window %p",
+                rawMice.exchange(0), absoluteMoves.exchange(0), sumX, sumY, cursorX, cursorY, screen[0], screen[1], screen[2], screen[3],
+                scale, int(capture.load()), int(ours), static_cast<void*>(filteredWindow));
+            sumX = sumY = 0;
+        }
+    }
+#endif
+    // Over the World Map the game draws its own cursor (the glove), which follows the Windows pointer and lights
+    // what it is on: the panel then goes by that pointer and draws no arrow of its own, or the two drift apart
+    // and the clicks land where the glove isn't (IsaacOscar, 1.0.3).
+    // On the map, held 400 ms past the last frame that said so: with the map mod's Map Key open the screen check
+    // flipped frame by frame, and each flip took the mark off the game's window and moved the game's cursor
+    // between the panel and the mouse (both menus lit and fought, 2026-12-13)
+    static uint64_t onMapTick = 0;
+    static int flips = 0;
+    const bool onMapNow = OnMap();
+    if (onMapNow) onMapTick = GetTickCount64();
+    const bool gameCursor = onMapNow || (onMapTick && GetTickCount64() - onMapTick < 400);
+    static bool lastNow = false;
+    if (onMapNow != lastNow) ++flips, lastNow = onMapNow;
+#ifdef DESHROUDED_DEV
+    static uint64_t flipLogT = 0;
+    if (flips && GetTickCount64() - flipLogT > 2000) {
+        flipLogT = GetTickCount64();
+        Log("dev on-map check flipped %d times (screen %d tab %d)", flips, Screen(), MenuTab());
+        flips = 0;
+    }
+#endif
+    if (screen[2] > 4 && screen[3] > 4) { // (0 x 0 on the panel's first frame: no clamp then, or the cursor sticks at 0,0)
+        POINT pt{};
+        if (gameCursor && filteredWindow && client.right > 0 && client.bottom > 0 && GetCursorPos(&pt) && ScreenToClient(filteredWindow, &pt)) {
+            cursorX = Clamp(screen[0] + float(pt.x) * screen[2] / float(client.right), screen[0], screen[0] + screen[2] - 4);
+            cursorY = Clamp(screen[1] + float(pt.y) * screen[3] / float(client.bottom), screen[1], screen[1] + screen[3] - 4);
+        } else {
+            cursorX = Clamp(cursorX + float(dx) * scale, screen[0], screen[0] + screen[2] - 4);
+            cursorY = Clamp(cursorY + float(dy) * scale, screen[1], screen[1] + screen[3] - 4);
+        }
+    }
+    pointer.have = true;
+    pointer.gameCursor = gameCursor;
+    if (gameCursor && client.right > 0 && client.bottom > 0 && screen[2] > 4 && screen[3] > 4) {
+        const float hx = kPanelX + kPanelWidth * 0.5f, hy = PanelTop() + 30.0f; // (the heading)
+        parkedAt = MAKELPARAM(int((hx - screen[0]) * client.right / screen[2]), int((hy - screen[1]) * client.bottom / screen[3]));
+        const float sx = client.right / screen[2], sy = client.bottom / screen[3];
+        panelLeft = int((kPanelX - screen[0]) * sx), panelRight = int((kExplainX + ExplainWidth() - screen[0]) * sx); // (with the pane)
+        panelTop = int((PanelTop() - screen[1]) * sy), panelBottom = int((PanelTop() + PanelHeight() - screen[1]) * sy);
+    }
+    // (the time it was last drawn there: a panel gone without taking it off doesn't hold the map)
+    if (gameCursor && filteredWindow) SetPropW(filteredWindow, kPanelOverMapProp, reinterpret_cast<HANDLE>(uintptr_t(GetTickCount64() | 1)));
+    if (gameCursor != overMap.load()) {
+        overMap = gameCursor;
+        if (filteredWindow) {
+            if (!gameCursor) RemovePropW(filteredWindow, kPanelOverMapProp);
+            // the game's last cursor spot moved off its window at once (not at the next move)
+            POINT at{};
+            if (gameCursor) PostMessageW(filteredWindow, WM_MOUSEMOVE, 0, parkedAt.load());
+            else if (GetCursorPos(&at) && ScreenToClient(filteredWindow, &at))
+                PostMessageW(filteredWindow, WM_MOUSEMOVE, 0, MAKELPARAM(at.x, at.y));
+        }
+    }
+    pointer.x = cursorX, pointer.y = cursorY;
+    pointer.down = mouseDown.load();
+#ifdef DESHROUDED_DEV
+    if (GetTickCount64() < testCursorUntil.load()) {
+        cursorX = pointer.x = float(testCursorX.load()), cursorY = pointer.y = float(testCursorY.load());
+        pointer.down = testPress.load() > 0; // (from the file only: the player's own clicks are for other windows)
+        if (pointer.down) --testPress;
+    }
+    if (testSweep) { // a mouse that never rests; it presses nothing
+        LARGE_INTEGER at, each;
+        QueryPerformanceCounter(&at), QueryPerformanceFrequency(&each);
+        const double t = double(at.QuadPart) / double(each.QuadPart);
+        cursorX = pointer.x = float(480 + 420 * sin(t * 2.3)), cursorY = pointer.y = float(650 + 420 * sin(t * 3.7));
+        pointer.down = false;
+    }
+#endif
+    static float wasX = -1, wasY = -1;
+    if (fabsf(cursorX - wasX) + fabsf(cursorY - wasY) > 3) padShown = false; // the mouse is in use again
+    wasX = cursorX, wasY = cursorY;
+    pointer.pressed = pointer.down && !mouseWas;
+    mouseWas = pointer.down;
+    if (pointer.pressed) padShown = false;
+}
+
 void Draw(Settings& s, bool& close) {
     auto* bundle = Field<uint8_t*>(*root, kBundle);
     if (!bundle) return;
-    RefreshWords(bundle);
+    if (firstPass) RefreshWords(bundle);
+    NewPage();
     static const Text name = MakeText("deshroudedMenu");
     Layer layer(&name);
     {
@@ -850,104 +1001,31 @@ void Draw(Settings& s, bool& close) {
         Widget& parent = top.widget;
         if (parent.handle()) {
             const auto* screen = static_cast<const float*>(static_cast<void*>(static_cast<uint8_t*>(parent.handle()) + 0x114));
+            if (screen[2] > 4 && screen[3] > 4) screenWidth = screen[2], screenHeight = screen[3];
+            if (placeCursor && screen[3] > 4) cursorY = PanelTop() + 40, placeCursor = false; // (the size may only be known now)
+#ifdef DESHROUDED_DEV
+            testOriginX = screen[0], testOriginY = screen[1];
+#endif
             // the panel's own cursor: the raw mouse moves it (one count = one pixel of the game's window)
-            Pointer pointer;
-            RECT client{};
-            const float scale = filteredWindow && GetClientRect(filteredWindow, &client) && client.right > 0 ? screen[2] / float(client.right) : 1.0f;
-            const long dx = mouseDx.exchange(0), dy = mouseDy.exchange(0);
+            // (moved in a frame's first pass only, and a click is that pass's alone: ui_frame.h)
+            static Pointer pointer;
+            pointer.pressed = false;
+            if (firstPass) MovePointer(pointer, screen);
 #ifdef DESHROUDED_DEV
-            {
-                static ULONGLONG nextMouseLog = 0;
-                static long sumX = 0, sumY = 0;
-                sumX += dx, sumY += dy;
-                if (GetTickCount64() >= nextMouseLog) {
-                    nextMouseLog = GetTickCount64() + 1000;
-                    const auto current = filteredWindow ? reinterpret_cast<WNDPROC>(GetWindowLongPtrW(filteredWindow, GWLP_WNDPROC)) : nullptr;
-                    const bool ours = current == &PanelWindowProc;
-                    char owner[MAX_PATH] = "?";
-                    HMODULE module = nullptr;
-                    if (current && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                                      reinterpret_cast<LPCSTR>(current), &module))
-                        GetModuleFileNameA(module, owner, MAX_PATH);
-                    if (!ours) Log("dev mouse: the window procedure is %p in %s (ours %p, previous %p)", reinterpret_cast<void*>(current), owner,
-                                   reinterpret_cast<void*>(&PanelWindowProc), reinterpret_cast<void*>(windowChain.Next()));
-                    Log("dev mouse: raw %d (absolute %d), moved %ld,%ld, cursor %.0f,%.0f, screen %.0f,%.0f %.0fx%.0f, scale %.3f, capture %d, hook ours %d, window %p",
-                        rawMice.exchange(0), absoluteMoves.exchange(0), sumX, sumY, cursorX, cursorY, screen[0], screen[1], screen[2], screen[3],
-                        scale, int(capture.load()), int(ours), static_cast<void*>(filteredWindow));
-                    sumX = sumY = 0;
-                }
-            }
+            if (testOwnDrawing) DrawPanel(bundle, s, pointer, close);
+            else
 #endif
-            // Over the World Map the game draws its own cursor (the glove), which follows the Windows pointer and lights
-            // what it is on: the panel then goes by that pointer and draws no arrow of its own, or the two drift apart
-            // and the clicks land where the glove isn't (IsaacOscar, 1.0.3).
-            // On the map, held 400 ms past the last frame that said so: with the map mod's Map Key open the screen check
-            // flipped frame by frame, and each flip took the mark off the game's window and moved the game's cursor
-            // between the panel and the mouse (both menus lit and fought, 2026-12-13)
-            static uint64_t onMapTick = 0;
-            static int flips = 0;
-            const bool onMapNow = OnMap();
-            if (onMapNow) onMapTick = GetTickCount64();
-            const bool gameCursor = onMapNow || (onMapTick && GetTickCount64() - onMapTick < 400);
-            static bool lastNow = false;
-            if (onMapNow != lastNow) ++flips, lastNow = onMapNow;
-#ifdef DESHROUDED_DEV
-            static uint64_t flipLogT = 0;
-            if (flips && GetTickCount64() - flipLogT > 2000) {
-                flipLogT = GetTickCount64();
-                Log("dev on-map check flipped %d times (screen %d tab %d)", flips, Screen(), MenuTab());
-                flips = 0;
-            }
-#endif
-            if (screen[2] > 4 && screen[3] > 4) { // (0 x 0 on the panel's first frame: no clamp then, or the cursor sticks at 0,0)
-                POINT pt{};
-                if (gameCursor && filteredWindow && client.right > 0 && client.bottom > 0 && GetCursorPos(&pt) && ScreenToClient(filteredWindow, &pt)) {
-                    cursorX = Clamp(screen[0] + float(pt.x) * screen[2] / float(client.right), screen[0], screen[0] + screen[2] - 4);
-                    cursorY = Clamp(screen[1] + float(pt.y) * screen[3] / float(client.bottom), screen[1], screen[1] + screen[3] - 4);
-                } else {
-                    cursorX = Clamp(cursorX + float(dx) * scale, screen[0], screen[0] + screen[2] - 4);
-                    cursorY = Clamp(cursorY + float(dy) * scale, screen[1], screen[1] + screen[3] - 4);
-                }
-            }
-            pointer.have = true;
-            pointer.gameCursor = gameCursor;
-            if (gameCursor && client.right > 0 && client.bottom > 0 && screen[2] > 4 && screen[3] > 4) {
-                const float hx = native::kPanelX + native::kWidth * 0.5f, hy = native::kPanelY + 30.0f; // (the heading)
-                parkedAt = MAKELPARAM(int((hx - screen[0]) * client.right / screen[2]), int((hy - screen[1]) * client.bottom / screen[3]));
-                const float sx = client.right / screen[2], sy = client.bottom / screen[3];
-                panelLeft = int((native::kPanelX - screen[0]) * sx), panelRight = int((native::kPanelX + native::kWidth - screen[0]) * sx);
-                panelTop = int((native::kPanelY - screen[1]) * sy), panelBottom = int((native::kPanelY + native::PanelHeight() - screen[1]) * sy);
-            }
-            // (the time it was last drawn there: a panel gone without taking it off doesn't hold the map)
-            if (gameCursor && filteredWindow) SetPropW(filteredWindow, kPanelOverMapProp, reinterpret_cast<HANDLE>(uintptr_t(GetTickCount64() | 1)));
-            if (gameCursor != overMap.load()) {
-                overMap = gameCursor;
-                if (filteredWindow) {
-                    if (!gameCursor) RemovePropW(filteredWindow, kPanelOverMapProp);
-                    // the game's last cursor spot moved off its window at once (not at the next move)
-                    POINT at{};
-                    if (gameCursor) PostMessageW(filteredWindow, WM_MOUSEMOVE, 0, parkedAt.load());
-                    else if (GetCursorPos(&at) && ScreenToClient(filteredWindow, &at))
-                        PostMessageW(filteredWindow, WM_MOUSEMOVE, 0, MAKELPARAM(at.x, at.y));
-                }
-            }
-            pointer.x = cursorX, pointer.y = cursorY;
-            pointer.down = mouseDown.load();
-#ifdef DESHROUDED_DEV
-            if (GetTickCount64() < testCursorUntil.load()) {
-                cursorX = pointer.x = float(testCursorX.load()), cursorY = pointer.y = float(testCursorY.load());
-                pointer.down = inp::KeyDown(VK_LBUTTON);
-            }
-#endif
-            pointer.pressed = pointer.down && !mouseWas;
-            mouseWas = pointer.down;
-            if (pointer.pressed) padShown = false;
             if (native::ready) native::DrawPanel(bundle, s, pointer, close);
             else DrawPanel(bundle, s, pointer, close);
             // the cursor, on top: a white arrow head with a dark edge
-            if (!gameCursor) {
-                for (int i = 0; i < 9; ++i) Rect(cursorX - 1, cursorY + i * 2.0f - 1, 4 + i * 1.6f + 2, 3, 0xff000000u);
-                for (int i = 0; i < 9; ++i) Rect(cursorX, cursorY + i * 2.0f, 4 + i * 1.6f, 2, kWhite);
+            if (!pointer.gameCursor) {
+                // (its lines keep their keys while it moves)
+                auto line = [](int i, float x, float y, float w, float h, uint32_t colour) {
+                    Box box(Key(kCursor, float(i), 0, 0, 0), x, y, w, h);
+                    Fill(box, colour);
+                };
+                for (int i = 0; i < 9; ++i) line(i, cursorX - 1, cursorY + i * 2.0f - 1, 4 + i * 1.6f + 2, 3, 0xff000000u);
+                for (int i = 0; i < 9; ++i) line(9 + i, cursorX, cursorY + i * 2.0f, 4 + i * 1.6f, 2, kWhite);
             }
         }
     }
@@ -995,7 +1073,8 @@ float WidthOf(const std::string& value) {
 void Draw() {
     auto* bundle = Field<uint8_t*>(*root, kBundle);
     if (!bundle) return;
-    RefreshWords(bundle);
+    if (firstPass) RefreshWords(bundle);
+    if (!open) NewPage(); // (with the menu open its page goes on)
     const std::string& message = words[turnedOn ? text::TurnedOn : text::TurnedOff];
     static const Text name = MakeText("deshroudedNotice");
     Layer layer(&name, 0x19); // over the map mod's overlay and cards (0x16, 0x18): the key works on the World Map too
@@ -1007,7 +1086,7 @@ void Draw() {
     if (left <= 0) return; // (no size yet on the first frame)
     Rect(left, 90, width, 60, 0xf0201711u);
     Rect(left, 90, width, 3, 0xff68cce8u);
-    Box box(left, 106, width, 30);
+    Box box(kText, left, 106, width, 30);
     const Text t = MakeText(message.c_str());
     alignas(16) uint8_t buffer[0x400]{};
     beginLabel(buffer, &t, bundle + styleAt, 0); // the style is only pointed at, never copied
@@ -1055,16 +1134,33 @@ void Open() {
     open = true;
     mouseWas = true; // a button held now is not a click on the panel
     padShown = false;
-    cursorX = 70 + 300, cursorY = 230 + 40; // on the panel
+    explained = RowEnabled, justChanged = -1;
+    cursorX = kPanelX + 300, cursorY = PanelTop() + 40, placeCursor = true; // on the panel
     // the keys and buttons held right now are not presses for the panel
     repeatUp.was = repeatDown.was = repeatLeft.was = repeatRight.was = closeWas = acceptWas = true;
 }
 
-// Once a frame in the in-game UI pass: the hotkeys, then the panel.
+void DrawOrStop(Settings& s, bool& close) {
+    if (SafeDraw(s, close)) return;
+    faulted = true;
+    close = true;
+    Log("the menu stopped after a fault while drawing; the settings and the on/off key go on");
+}
+
+// In every in-game UI pass: a frame's first one takes the hotkeys and the panel's input, the others show the same again.
 void Frame() {
     const ULONGLONG now = GetTickCount64();
     if (open && now - lastFrame.load() > 1000) Close(); // the UI pass was away (the game left play): not open any more
     lastFrame = now;
+    static Settings s; // as of the frame's first pass, with what the panel changed
+    if (!NextPass()) { // the frame's other passes show the same again (ui_frame.h)
+        ModTick();
+        bool close = false;
+        if (open) DrawOrStop(s, close);
+        if (close) Close();
+        if (ready && !faulted.load() && root && *root) notice::Tick();
+        return;
+    }
     if (g_keysChanged.exchange(false)) LoadKeys();
     auto& controls=kiln_controls::link;
     if(controls.Poll("deshrouded")) {
@@ -1080,6 +1176,9 @@ void Frame() {
         dirty |= controls.Field(6,current.fog,0,1000,10);
         dirty |= controls.Field(7,current.mapShroud,0,100);
         dirty |= controls.Field(8,current.noShroud);
+        dirty |= controls.Field(9,current.keepCleared);
+        dirty |= controls.Field(10,current.wholeArea);
+        dirty |= controls.Field(11,current.earlier);
         current.fog=FogRound(current.fog);
         if(dirty) SaveSettings(current);
         controls.Key(0,fileToggle,keys.toggle);
@@ -1104,10 +1203,33 @@ void Frame() {
             const std::wstring path = g_ini.substr(0, g_ini.rfind(L'\\') + 1) + L"cursor";
             FILE* f = nullptr;
             if (!_wfopen_s(&f, path.c_str(), L"r") && f) {
-                int cx = -1, cy = -1;
-                if (fscanf_s(f, "%d %d", &cx, &cy) == 2) testCursorX = cx, testCursorY = cy, testCursorUntil = now + 3000;
+                int cx = -1, cy = -1, press = 0; // ("x y n": pressed for n frames)
+                if (fscanf_s(f, "%d %d %d", &cx, &cy, &press) >= 2) testCursorX = cx, testCursorY = cy, testPress = press, testCursorUntil = now + 3000;
                 fclose(f);
                 DeleteFileW(path.c_str());
+            }
+            // dev: a language code in ui-lang, to look at the menu in it; auto: back
+            const std::wstring say = g_ini.substr(0, g_ini.rfind(L'\\') + 1) + L"ui-lang";
+            if (!_wfopen_s(&f, say.c_str(), L"r") && f) {
+                char code[16]{};
+                fscanf_s(f, "%15s", code, unsigned(sizeof(code)));
+                fclose(f);
+                DeleteFileW(say.c_str());
+                forcedLanguage = text::ParseCode(code), nextWords = 0;
+            }
+            // dev: "every numbered sweep own" in ui-test (ui_frame.h); logs what was counted since the last one
+            const std::wstring test = g_ini.substr(0, g_ini.rfind(L'\\') + 1) + L"ui-test";
+            if (!_wfopen_s(&f, test.c_str(), L"r") && f) {
+                int every = 0, numbered = 0, sweep = 0, own = 0;
+                const bool four = fscanf_s(f, "%d %d %d %d", &every, &numbered, &sweep, &own) == 4;
+                fclose(f);
+                DeleteFileW(test.c_str());
+                if (four) {
+                    Log("dev: ui-test %d %d %d %d: passes %u, frames %u, pieces %u, misplaced %u in %u frames; open %d", testEveryPass, testNumbered,
+                        testSweep, testOwnDrawing, testPasses, testFrames, testPieces, testWrong, testWrongFrames, open);
+                    testEveryPass = every != 0, testNumbered = numbered != 0, testSweep = sweep != 0, testOwnDrawing = own != 0;
+                    testPasses = testFrames = testPieces = testWrong = testWrongFrames = testWrongNow = 0;
+                }
             }
         }
     }
@@ -1119,8 +1241,10 @@ void Frame() {
     // (nothing while typing: F8 or a rebound Menu* letter typed in the chat is a letter)
     auto held = [&](const inp::Binding& b) { return focused && !typing && (KeysHeldLoose(b) || inp::PadHeld(b, pad)); };
     AcquireSRWLockShared(&g_settingsLock);
-    Settings s = g_settings;
+    s = g_settings;
     ReleaseSRWLockShared(&g_settingsLock);
+    const bool earlier = s.earlier, joined = Joined();
+    if (joined) s.earlier = server::Has(server::Earlier); // (as the host has it; this player's own setting stays)
     const Settings before = s;
 
     // an Esc press taken for the panel is given back to the game's window once it is up (or stuck: a missed release)
@@ -1231,19 +1355,21 @@ void Frame() {
                 if (down) row = (row + 1) % RowCount;
                 if (left) Step(s, row, -1);
                 if (right) Step(s, row, +1);
+                if (left || right) Changed(row);
+                if (up || down) justChanged = -1; // (on to another row: all of them again)
                 if (accept && IsSwitch(row)) Step(s, row, +1);
             }
         }
         TakeTyped(s); // the typed value field's keys
-        if (!SafeDraw(s, close)) {
-            faulted = true;
-            close = true;
-            Log("the menu stopped after a fault while drawing; the settings and the on/off key go on");
-        }
+        DrawOrStop(s, close);
         if (close) Close();
     }
     if (canDraw) notice::Tick();
-    if (!Same(before, s)) SaveSettings(s);
+    if (!Same(before, s)) {
+        Settings mine = s;
+        if (joined) mine.earlier = earlier;
+        SaveSettings(mine);
+    }
 }
 
 std::atomic<bool> frameFaulted{false};

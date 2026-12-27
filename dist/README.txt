@@ -1,4 +1,4 @@
-Deshrouded 1.0.7 for Enshrouded
+Deshrouded 1.1.0 for Enshrouded
 ===============================
 
 Less Shroud: thin its fog with a slider, see the Shroud Roots without their cloud, take your time
@@ -18,15 +18,32 @@ How to use it
    (Enter sets it, Esc leaves it). Esc or Close when you are done.
    Controller: hold the left stick in and press B for the menu (left stick and Y switch Deshrouded on or off);
    D-pad Up and Down move through the menu, Left and Right change the setting, B closes.
-4. With The Worst Map Mod and its HD Map add-on, the World Map and the minimap show no Shroud
-   while Deshrouded is on, and F7 works with the map open. The Shroud on the map slider brings
-   back as much of the map's Shroud as you like (0% = none, 100% = as in the game).
+4. With The Worst Map Mod and its HD Map add-on, the World Map and the minimap show the Shroud
+   at half strength while Deshrouded is on, and F7 works with the map open. The Shroud on the map
+   slider sets how much of it stays (50% at first; 0% = none, 100% = as in the game).
 5. Only on the map (menu switch, MapOnly in the settings): the World Map and minimap lose the
    Shroud, while the world keeps its fog, timer and fast travel rule as in the game.
 6. No Shroud at all (menu switch, off by default; NoShroud in the settings): everything at once.
-   No fog, unlimited time in deadly Shroud too with no timer on the screen, fast travel, and you
-   can build in the Shroud. The rows under it keep their values for when you switch it off. The
+   No fog, unlimited time in deadly Shroud too with no timer or Shroud text on the screen, no
+   sizzle in deadly Shroud, fast travel, and you can build in the Shroud. The rows under it keep their values for when you switch it off. The
    other building rules stay: a Flame Altar, no-build zones, the altar limit, enemies nearby.
+7. Cleared Shroud stays gone (menu switch, off by default; KeepClearedShroud in the settings): the
+   patch of Shroud a destroyed Shroud Root clears never comes back in that world, and you can
+   build there. Roots destroyed before you had this version are not known: destroy them once
+   more when they have grown back, or see 9. All other Shroud stays as it is.
+8. Shroud Root Progress (menu switch, off by default; ShroudRootProgress in
+   the settings): the more Shroud Roots you destroy, the more of the world is free of Shroud for
+   good. Destroying a root clears all the Shroud nearer to it than to another root, and
+   it stays gone. All 79 roots count, the 23 in Elixir Wells too, so a big Shroud area with
+   several roots clears piece by piece, on the World Map and minimap too. The red sea around the
+   map stays.
+9. Count earlier roots (menu switch, off by default; CountEarlierRoots in the settings): with Shroud Root
+   Progress, the roots you and the players with you destroyed before you had this version count
+   too, so you need not destroy them again. The game remembers them with each character, whatever
+   world they were in: a player who has destroyed them all clears the whole world. Off:
+   everyone starts fresh. Whoever runs the world decides this, and a dedicated server uses its
+   own deshrouded.ini. Switching it off takes those areas back. One root of the 79, at the Vorgoth fight, is not remembered by the
+   game and has to be destroyed again.
 
 Install
 -------
@@ -59,7 +76,12 @@ world), by the server on a dedicated server. On a server or host without Deshrou
 as in the game.
 No Shroud at all: the same goes for building in the Shroud. Everyone who wants to build there needs
 the mod, and a dedicated server needs NoShroud=true in its own deshrouded.ini. Where the server
-leaves something out, the menu says so, and a timer that is running always stays on the screen.
+leaves something out, the menu says so, and a timer that is running always stays on the screen
+and the Shroud keeps its sounds.
+Cleared Shroud stays gone: decided where the world runs too. A dedicated server needs
+KeepClearedShroud=true in its own deshrouded.ini, and players who join switch it on as well.
+Shroud Root Progress: the same, with ShroudRootProgress=true. To count the roots its players
+destroyed before, add CountEarlierRoots=true.
 
 Settings
 --------
@@ -72,8 +94,12 @@ same file.
   UnlimitedTime        true: the Shroud timer never runs down
   AlsoInDeadlyShroud   false: the same in deadly Shroud
   FastTravelInShroud   true
+  NoShroud             false: no Shroud at all, everything at once
+  KeepClearedShroud    false: Shroud cleared by destroying a Shroud Root never comes back
+  ShroudRootProgress   false: a destroyed Shroud Root clears its whole area, for good
+  CountEarlierRoots    false: with ShroudRootProgress, roots destroyed before count too
   MapOnly              false: only the map and minimap lose the Shroud
-  MapShroud            0: percent of the Shroud the HD map and minimap still show
+  MapShroud            50: percent of the Shroud the HD map and minimap still show
                        (The Worst Map Mod 1.3.69's Settings > Shroud on the Map changes it too)
   [Keys]               ToggleDeshrouded=F7, Pad:LS+Y and OpenMenu=Alt+F7, Pad:LS+B
   [Menu] Language      auto (the game's), or one of the 15 languages

@@ -5,36 +5,50 @@ using Kiln;
 
 namespace DeshroudedControls;
 #pragma warning disable KILNX033
+public sealed class ShroudRootsOptions
+{
+    [Comment("Off: The Shroud comes back when the root grows back or you load the world again.\nOn: The Shroud a destroyed Shroud Root cleared stays gone, and you can build there.\nOnly the patch around the root itself, for roots destroyed since this version.\nOn a server, the server needs it as well.")]
+    [PreviewImage("previews/cleared-shroud.png")]
+    public bool ClearedShroudStaysGone { get; set; } = false;
+    [Comment("Off: A destroyed Shroud Root clears only a small patch around it.\nOn: Every Shroud Root you destroy clears its whole area for good, on the map too. The more you destroy, the more of the world is free of Shroud.\nAll 79 roots count, the 23 in Elixir Wells too. A place with several roots clears once all of them are destroyed. If you turn this off, the Shroud returns, but your progress is kept.\nOn a server, the server needs it as well.")]
+    [PreviewImage("previews/root-areas.png")]
+    public bool ShroudRootProgress { get; set; } = false;
+    [Comment("Off: Everyone starts fresh. Only Shroud Roots destroyed since you have this mod count.\nOn: Roots that the players in the world destroyed before that count too, and their areas clear at once.\nIt goes by each character, whichever world they did it in: one player who has destroyed them all clears it all. Turning it off takes those areas back.\nNeeds Shroud Root Progress. On a server, the server needs it as well.")]
+    [PreviewImage("previews/earlier-roots.png")]
+    public bool CountEarlierRoots { get; set; } = false;
+}
+
 public sealed class VisibilityOptions
 {
-    [Comment("100% keeps normal world fog. Below 2% you can fine-tune in tenths. Map only overrides this setting.")]
+    [Comment("How much fog you see in the Shroud: 100% is the game's own, 0% is none. Only the look changes, not the timer or the enemies.\nBelow 2% you can set it in tenths. Not used while Map only or No Shroud at all is on.")]
     [PreviewImage("previews/fog.png")]
     [Range(0, 100, 0.1, Unit = "%")] public double WorldFog { get; set; } = 30;
-    [Comment("Shroud opacity on the HD map and minimap. The map settings share this value.")]
+    [Comment("How much Shroud the HD Map and minimap of The Worst Map Mod show: 100% is all of it, 0% is none.\nThe map settings share this value.")]
     [PreviewImage("previews/map-shroud.png")]
-    [Range(0, 100, 1, Unit = "%")] public int MapShroud { get; set; } = 0;
+    [Range(0, 100, 1, Unit = "%")] public int MapShroud { get; set; } = 50;
 }
 
 public sealed class TimeAndTravelOptions
 {
-    [Comment("Stop the Shroud timer while the mod is active in the world.")]
+    [Comment("Off: The timer runs down as usual.\nOn: The timer stays full, so the Shroud doesn't hurt you.\nOn a server, the server needs it as well.")]
     public bool UnlimitedTime { get; set; } = true;
-    [Comment("Applies only when Unlimited time is on.")]
+    [Comment("Off: Deadly Shroud, above your Flame level, still kills you within seconds.\nOn: The unlimited time counts in deadly Shroud too.\nNeeds Unlimited time.\nOn a server, the server needs it as well.")]
     public bool IncludeDeadlyShroud { get; set; } = false;
-    [Comment("Allow travel from inside the Shroud when permitted by the host.")]
+    [Comment("Off: No fast travel from inside the Shroud, as in the game.\nOn: You can fast travel out of the Shroud.\nFalling and being under water still prevent it.\nOn a server, the server needs it as well.")]
     public bool FastTravelInShroud { get; set; } = true;
 }
 
 public sealed class Preferences
 {
-[Comment("Apply your Shroud settings. Host rules still apply. Disable both launcher entries to skip loading next time.")]
+[Comment("Off: The Shroud is as the game has it. Your settings are kept.\nOn: The settings below apply.\nA host's rules still apply. Disable both launcher entries to skip loading next time.")]
     public bool Enabled { get; set; } = true;
-    [Comment("Everything at once: no fog, no timer (deadly Shroud too), fast travel, and building in the Shroud. Overrides the settings below and Map only. On a server without Deshrouded, or with this off there, only the fog is removed; Alt+F7 in game says so.")]
+    [Comment("Off: The settings below decide.\nOn: No fog, no timer even in deadly Shroud, no Shroud sounds, and none on the map. You can fast travel and build in it.\nOverrides the settings below and Map only. On a server without Deshrouded, or with this off there, only the fog goes; Alt+F7 in game says so.")]
     [PreviewImage("previews/no-shroud.png")]
     public bool NoShroud { get; set; } = false;
-    [Comment("Keep the world fog, timer and travel rules unchanged. Only the HD map and minimap are affected.")]
+    [Comment("Off: Deshrouded works in the world and on the map.\nOn: Only the map changes. The world keeps its fog, its timer and its fast travel rule.\nThis is for the HD Map and minimap of The Worst Map Mod.")]
     [PreviewImage("previews/map-only.png")]
     public bool MapOnly { get; set; } = false;
+    public ShroudRootsOptions ShroudRoots { get; set; } = new();
     public VisibilityOptions Visibility { get; set; } = new();
     public TimeAndTravelOptions TimeAndTravel { get; set; } = new();
 }
@@ -53,7 +67,10 @@ new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
         new(s=>s.MapOnly?1:0,(s,v)=>s.MapOnly=v!=0,0,1),
         new(s=>(int)Math.Round(s.Visibility.WorldFog*10),(s,v)=>s.Visibility.WorldFog=v/10.0,0,1000),
         new(s=>s.Visibility.MapShroud,(s,v)=>s.Visibility.MapShroud=v,0,100),
-        new(s=>s.NoShroud?1:0,(s,v)=>s.NoShroud=v!=0,0,1)
+        new(s=>s.NoShroud?1:0,(s,v)=>s.NoShroud=v!=0,0,1),
+        new(s=>s.ShroudRoots.ClearedShroudStaysGone?1:0,(s,v)=>s.ShroudRoots.ClearedShroudStaysGone=v!=0,0,1),
+        new(s=>s.ShroudRoots.ShroudRootProgress?1:0,(s,v)=>s.ShroudRoots.ShroudRootProgress=v!=0,0,1),
+        new(s=>s.ShroudRoots.CountEarlierRoots?1:0,(s,v)=>s.ShroudRoots.CountEarlierRoots=v!=0,0,1)
     };
     internal static readonly (string id,string label)[] Actions = {
 ("Toggle","Shroud toggle"),
@@ -65,34 +82,26 @@ new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
     MemoryMappedFile? file;
     MemoryMappedViewAccessor view = null!;
     ModConfig<Preferences> config = null!;
-    MenuEntry? button;
-    bool? displayed;
-    int requested;
     long next;
     bool initial = true;
+    string written = "";
 
     public override void OnLoad()
     {
         config=Config.Register<Preferences>(ConfigKind.Client);
         for(int i=0;i<Fields.Length;i++) last[i]=Fields[i].Read(config.Value);
+        bool off=last[0]==0;
+        int[] saved=LoadSynced();
+        ApplySynced(last,saved);
+        
         
         file=MemoryMappedFile.CreateOrOpen(@"Local\Greeneye."+Id+".Controls.1."+Environment.ProcessId,1536);
         view=file.CreateViewAccessor(0,1536);
         // A fault-disabled instance can leave its mapping alive until GC.
         // Discard pending requests and key overrides before the new handshake.
         view.WriteArray(0,new byte[1536],0,1536);
-        if(last[0]==0) view.Write(132,1);
+        if(off) view.Write(132,1);
         Context.Tick.Pre+=Tick;
-    }
-
-    void ShowSwitch(bool enabled)
-    {
-        if(displayed==enabled)return;
-        string text=(enabled?"Disable ":"Enable ")+"Deshrouded";
-        Action click=()=>System.Threading.Interlocked.Exchange(ref requested,enabled?1:2);
-        if(button==null)button=Ui.Menus.Add(MenuLocation.PauseMenu,text,click);
-        else {button.Text=text;button.OnClick=click;}
-        displayed=enabled;
     }
 
     internal static string DefaultKey(int k)
@@ -152,19 +161,80 @@ new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
         return dirty;
     }
 
+    // The values the native mod last confirmed, kept between game starts in this mod's Kiln data
+    // folder. A setting changed in the Kiln launcher while the game was closed differs from them,
+    // so the first sync sends it to the mod; a setting that did not change in Kiln follows the
+    // mod's own file, as before. With no file yet (first start of this version) the mod's file
+    // wins for every setting, so existing settings and hand edits stay.
+    const string SyncedHeader = "synced 1";
+    string SyncedPath => System.IO.Path.Combine(Context.DataDirectory,"synced-"+PathKey(config.FilePath)+".txt");
+    // One memory per settings file: Kiln profiles keep their own settings but share the data folder.
+    internal static string PathKey(string path)
+    {
+        uint h=2166136261;
+        foreach(char c in path.ToUpperInvariant()) h=(h^c)*16777619;
+        return h.ToString("x8");
+    }
+
+    internal static int[] ParseSynced(string text)
+    {
+        var parts=text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+        if(parts.Length<2 || parts[0]+" "+parts[1]!=SyncedHeader) return Array.Empty<int>();
+        var values=new int[parts.Length-2];
+        for(int i=0;i<values.Length;i++)
+            if(!int.TryParse(parts[i+2],out values[i])) return Array.Empty<int>();
+        return values;
+    }
+
+    internal static void ApplySynced(int[] last, int[] saved)
+    {
+        for(int i=0;i<last.Length && i<saved.Length;i++)
+            if(saved[i]>=Fields[i].Min && saved[i]<=Fields[i].Max) last[i]=saved[i];
+    }
+
+    // null while a request still waits for the mod's answer: only confirmed values are kept.
+    internal static string? Synced(MemoryMappedViewAccessor view, int[] last, List<int>? extra=null)
+    {
+        for(int i=0;i<last.Length;i++){
+            int offset=4*(i+1); // the same slots as Sync
+            if(view.ReadInt32(128+offset)!=0) return null;
+        }
+        var values=new List<int>(last);
+        if(extra!=null) values.AddRange(extra);
+        return SyncedHeader+" "+string.Join(" ",values);
+    }
+
+    int[] LoadSynced()
+    {
+        try{
+            var path=SyncedPath;
+            if(!System.IO.File.Exists(path)) return Array.Empty<int>();
+            written=System.IO.File.ReadAllText(path).Trim();
+            return ParseSynced(written);
+        }catch(Exception e){ Log.Warn("Could not read the last synced settings: "+e.Message); return Array.Empty<int>(); }
+    }
+
+    void SaveSynced()
+    {
+        var extra=new List<int>();
+        
+        string? text=Synced(view,last,extra);
+        if(text==null || text==written) return;
+        try{ System.IO.Directory.CreateDirectory(Context.DataDirectory); System.IO.File.WriteAllText(SyncedPath,text); written=text; }
+        catch(Exception e){ Log.Warn("Could not keep the synced settings: "+e.Message); written=text; }
+    }
+
     void Tick(in TickInfo tick)
     {
         long now=Environment.TickCount64;
         if(now<next)return;
         next=now+150;
         if(view.ReadInt32(0)!=1)return;
-        int change=System.Threading.Interlocked.Exchange(ref requested,0);
-        if(change!=0) Fields[0].Write(config.Value,change-1);
         bool dirty=Sync(view,config.Value,last,initial,Id=="radiance");
         
         initial=false;
-        if(view.ReadInt32(132)==0)ShowSwitch(view.ReadInt32(4)!=0);
-        if(dirty || change!=0)config.Save();
+        if(dirty)config.Save();
+        SaveSynced();
         while(keys.Count<Actions.Length){
             int i=keys.Count;
             var a=Actions[i];
@@ -180,7 +250,6 @@ new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
             }
             string label=a.label+(extra.Length>0?" ("+extra+")":"");
             var key=KeyBindings.Register(Id+"."+a.id,primary,null,label,Title);
-            if(Id=="find")key.Consume=false;
             keys.Add(key);
             defaults.Add(primary=="None"?0:code);
         }
@@ -195,15 +264,11 @@ new(s=>s.Enabled?1:0,(s,v)=>s.Enabled=v!=0,0,1),
     public override void OnUnload()
     {
         Context.Tick.Pre-=Tick;
-        button?.Dispose();
         foreach(var key in keys)key.Dispose();
         keys.Clear();
         defaults.Clear();
         view?.Dispose();
         file?.Dispose();
-        button=null;
-        displayed=null;
-        requested=0;
         initial=true;
     }
 }

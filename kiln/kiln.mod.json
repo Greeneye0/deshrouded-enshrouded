@@ -9,9 +9,9 @@
     "id": "deshrouded"
   },
   "apiVersion": "0.2",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "entryAssembly": "DeshroudedControls.dll",
-  "description": "Customize Shroud fog density, survival time limits, and fast travel restrictions.",
+  "description": "Thin or clear the Shroud, area by area as you destroy its roots or all at once, with no timer and fast travel inside.",
   "dependencies": {
     "kiln": ">=0.2.0-dev.33.7"
   }

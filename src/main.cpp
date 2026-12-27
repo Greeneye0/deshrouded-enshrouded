@@ -17,8 +17,10 @@
 #include "input_binds.h"
 #include "window_chain.h"
 #include "strings.h"
+#include "help.h"
 #include "shared_state.h"
 #include "kiln_controls.h"
+#include "near_alloc.h"
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -35,17 +37,20 @@
 
 namespace {
 
-constexpr char kVersion[] = "1.0.7";
+constexpr char kVersion[] = "1.1.0";
 
 // ---- settings -------------------------------------------------------------------------------------------------
 struct Settings {
     bool enabled = true;    // F7: everything below, or the game as it is
     float fog = 30.0f;      // the Shroud's fog cloud, percent of the game's own (100 = unchanged, 0 = none)
-    float mapShroud = 0.0f; // the Shroud on the HD map and minimap while on, percent of the game's own (0 = none)
+    float mapShroud = 50.0f; // the Shroud on the HD map and minimap while on, percent of the game's own (0 = none; 50 since 2026-12-19)
     bool unlimited = true;  // the Shroud timer never runs down
     bool deadly = false;    // ... in deadly Shroud too (needs unlimited)
     bool travel = true;     // fast travel works in the Shroud (and the map's "not possible" banner is gone)
     bool noShroud = false;  // everything at once, and building in the Shroud; the settings below it keep their values
+    bool keepCleared = false; // the Shroud a destroyed Shroud Root cleared never comes back (cleared.h)
+    bool wholeArea = false; // ... and with it goes all the Shroud nearer to that root than to another (areas.h)
+    bool earlier = false; // ... also for roots the players destroyed before (cleared.h)
     bool mapOnly = false;   // only the map (The Worst Map Mod's HD Map) loses the Shroud; the world stays as in the game
 };
 // Shroud Fog: tenths under 2%, whole percents above (see menu.h's ShowValue for why)
@@ -56,6 +61,7 @@ inline bool InWorld(const Settings& s) { return s.enabled && !s.mapOnly; }
 
 // The settings as used: with No Shroud at all on, the others are as it needs them (their own values stay in the ini).
 inline Settings Effective(Settings s) {
+    if (s.wholeArea) s.keepCleared = true; // (an area would come back as soon as its root is far away)
     if (s.noShroud) s.fog = 0.0f, s.mapShroud = 0.0f, s.unlimited = s.deadly = s.travel = true, s.mapOnly = false;
     return s;
 }
@@ -121,6 +127,9 @@ void ReadSettings() {
     s.travel = ReadSwitch(L"FastTravelInShroud", s.travel);
     s.mapOnly = ReadSwitch(L"MapOnly", s.mapOnly);
     s.noShroud = ReadSwitch(L"NoShroud", s.noShroud);
+    s.keepCleared = ReadSwitch(L"KeepClearedShroud", s.keepCleared);
+    s.wholeArea = ReadSwitch(L"ShroudRootProgress", s.wholeArea);
+    s.earlier = ReadSwitch(L"CountEarlierRoots", s.earlier);
     s.mapShroud = ReadFloat(L"MapShroud", s.mapShroud, 0.0f, 100.0f);
     AcquireSRWLockExclusive(&g_settingsLock);
     g_settings = s;
@@ -155,17 +164,22 @@ void WriteSettings() {
     wcscpy_s(text, s.mapOnly ? L"true" : L"false"), put(L"MapOnly");
     swprintf_s(text, L"%.0f", s.mapShroud), put(L"MapShroud");
     wcscpy_s(text, s.noShroud ? L"true" : L"false"), put(L"NoShroud");
+    wcscpy_s(text, s.keepCleared ? L"true" : L"false"), put(L"KeepClearedShroud");
+    wcscpy_s(text, s.wholeArea ? L"true" : L"false"), put(L"ShroudRootProgress");
+    wcscpy_s(text, s.earlier ? L"true" : L"false"), put(L"CountEarlierRoots");
 }
 
 // The ini is watched on a thread of its own (a slow disk must not stall a frame): a saved change shows within a second.
 HANDLE g_watchStop = nullptr, g_watchThread = nullptr;
 SRWLOCK g_watchLock = SRWLOCK_INIT;
 std::atomic<bool> g_off{false}; // a hot reload is coming: the game as it is, no new thread
+namespace cleared { void Save(); }
 DWORD WINAPI Watch(void*) {
     FILETIME last{};
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if (GetFileAttributesExW(g_ini.c_str(), GetFileExInfoStandard, &data)) last = data.ftLastWriteTime;
     while (WaitForSingleObject(g_watchStop, 250) == WAIT_TIMEOUT) {
+        cleared::Save();
         if (g_unsaved.load()) {
             // once the player has left the value alone for a moment; our own write is not a change to read back
             if (GetTickCount64() - g_unsavedAt.load() < 600) continue;
@@ -243,6 +257,16 @@ void HookGate(const GreeneyeHost* host) {
 // one in the server, used by nothing else (re/atlas/building-and-give.md), redirected: with the option on the sample is
 // clear. No-build zones, the altar limit and enemies nearby are other checks and stay.
 std::atomic<bool> g_buildFree{false};
+std::atomic<bool> g_buildCleared{false}; // ... in Shroud a destroyed root cleared for good
+#include "area_tiles.h"
+#include "area_fog.h"
+#include "areas.h"
+#include "area_map.h"
+#include "map_fog.h"
+namespace map_draw { void Changed(const area_fog::Roots& now); }
+#include "area_draw.h"
+#include "map_draw.h"
+#include "cleared.h"
 #ifdef DESHROUDED_DEV
 std::atomic<unsigned> g_devClear{0}, g_devLifted{0}, g_devRefused{0}, g_devTimerHidden{0}, g_devTimerFull{0}, g_devTimerRuns{0}; // (server.h logs them)
 #endif
@@ -251,10 +275,12 @@ FogClearFn g_nextFogClear = nullptr;
 uint64_t FogClearHook(const void* sample) {
     const uint64_t clear = g_nextFogClear(sample);
     greeneye::Lease lease;
+    const bool lift = lease && !uint8_t(clear) &&
+                      (g_buildFree.load(std::memory_order_relaxed) || (g_buildCleared.load(std::memory_order_relaxed) && cleared::ClearSpot(sample)));
 #ifdef DESHROUDED_DEV
-    ++(uint8_t(clear) ? g_devClear : lease && g_buildFree.load() ? g_devLifted : g_devRefused);
+    ++(uint8_t(clear) ? g_devClear : lift ? g_devLifted : g_devRefused);
 #endif
-    return lease && g_buildFree.load(std::memory_order_relaxed) ? 1 : clear;
+    return lift ? 1 : clear;
 }
 void HookBuild(const GreeneyeHost* host) {
     if (!R.build || !host->redirectCall) return;
@@ -270,6 +296,12 @@ void ApplyTimer(const Settings& saved) {
     // would be refused)
     g_buildFree.store(InWorld(s) && s.noShroud && g_nextFogClear && !g_off.load() && (g_server || server::Has(server::Build)),
                       std::memory_order_relaxed);
+    const bool keep = InWorld(s) && s.keepCleared && cleared::ready && !g_off.load();
+    cleared::want.store(keep, std::memory_order_relaxed);
+    areas::want.store(keep && s.wholeArea && areas::ready, std::memory_order_relaxed);
+    cleared::earlierWant.store(keep && s.wholeArea && areas::ready, std::memory_order_relaxed);
+    cleared::CountEarlier(saved.earlier);
+    g_buildCleared.store(keep && g_nextFogClear && (g_server || server::Has(server::Keep)), std::memory_order_relaxed);
     const bool on = InWorld(s) && s.unlimited && !g_off.load();
     timer::Set(on, on && s.deadly);
     g_travelFree.store(InWorld(s) && s.travel && !g_off.load() && g_nextGate, std::memory_order_relaxed);
@@ -335,10 +367,32 @@ bool FogTimeFull(const void* parameters) {
     if (!(taken >= 0 && taken <= 1)) taken = 0;
     return double(left) / 1e9 >= double(full) * (1.0 - double(taken)) - 1.5;
 }
+// The red tar in the Shroud takes some time off a few times a second and this mod fills it again a frame later, which made
+// the label jump between "∞" and the time. What is shown changes only once the time has been the other way for a
+// moment without a break: 0.2 s to show a running time (deadly Shroud takes 100 s a second), 0.5 s back to "∞".
+bool SteadyFull(bool full) { // (UI thread)
+    static bool shown = false;
+    static ULONGLONG drawn = 0, since = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now - drawn > 1000) shown = full; // (the timer just appeared)
+    drawn = now;
+    if (full == shown) since = now;
+    else if (now - since >= (shown ? 200u : 500u)) shown = full, since = now;
+    return shown;
+}
 void FogTimerHook(void* parameters) {
+    int64_t* filled = nullptr;
+    int64_t left = 0;
     {
         greeneye::Lease lease;
-        const bool full = lease && !g_off.load(std::memory_order_relaxed) && FogTimeFull(parameters);
+        const bool isFull = lease && !g_off.load(std::memory_order_relaxed) && FogTimeFull(parameters);
+        const bool full = lease && !g_off.load(std::memory_order_relaxed) && SteadyFull(isFull);
+        float all = 0, taken = 0;
+        if (full && !isFull && Peek(parameters, 0x28, left) && Peek(parameters, 0x30, all) && Peek(parameters, 0x48, taken) && all > 0) {
+            if (!(taken >= 0 && taken <= 1)) taken = 0;
+            filled = reinterpret_cast<int64_t*>(static_cast<uint8_t*>(parameters) + 0x28); // (the bar stays full with it)
+            *filled = static_cast<int64_t>(double(all) * (1.0 - double(taken)) * 1e9);
+        }
 #ifdef DESHROUDED_DEV
         ++(!full ? g_devTimerRuns : g_hideTimer.load() ? g_devTimerHidden : g_devTimerFull);
 #endif
@@ -346,8 +400,20 @@ void FogTimerHook(void* parameters) {
         t_fullFogTimer = full;
     }
     g_nextFogTimer(parameters);
+    if (filled) *filled = left;
     t_fullFogTimer = false;
 }
+// The text under the timer ("In Shroud", "In deadly Shroud", the warnings that it is near): gone with the timer.
+using FogWarningFn = void (*)(void* state, void* animation);
+FogWarningFn g_nextFogWarning = nullptr;
+void FogWarningHook(void* state, void* animation) {
+    {
+        greeneye::Lease lease;
+        if (lease && !g_off.load(std::memory_order_relaxed) && g_hideTimer.load(std::memory_order_relaxed)) return;
+    }
+    g_nextFogWarning(state, animation);
+}
+#include "quiet.h"
 void* UiClientForTick();
 void ModTick() {
     StartWatch();
@@ -359,6 +425,10 @@ void ModTick() {
     ApplyTimer(s);
     g_showInfinity.store(InWorld(s) && s.unlimited && R.timer && !server::Refuses(server::Time), std::memory_order_relaxed);
     g_hideTimer.store(InWorld(s) && s.noShroud && server::Has(server::Time | server::Deadly), std::memory_order_relaxed);
+    quiet::Set(g_hideTimer.load(std::memory_order_relaxed) && !g_off.load());
+#ifdef DESHROUDED_DEV
+    quiet::DevTick();
+#endif
     PublishShared(s);
     roots::want.store(InWorld(s) && s.fog <= 50.0f && !g_off.load(), std::memory_order_relaxed); // (the cloud goes at half fog or less)
     static ULONGLONG next = 0;
@@ -386,8 +456,12 @@ bool Prepare() {
     roots::Restore();
     g_travelFree.store(false); // (the game's own answer while the next generation loads)
     g_buildFree.store(false);
+    g_buildCleared.store(false);
+    cleared::Save();
     g_hideTimer.store(false);
+    quiet::Set(false);
     CloseShared();
+    area_map::Close();
     return true;
 }
 bool Ready() { return fog::scanState.load() != 1; } // (a scan thread of this generation still running)
@@ -427,10 +501,13 @@ GREENEYE_MOD_START {
     }
     HookGate(host);
     HookBuild(host);
+    cleared::Init(host);
+    area_map::Open();
+    if (cleared::ready) areas::Init(host), area_map::OpenRoots(), area_draw::Init(host), map_draw::Init(host);
     server::Init(host);
 
     if (g_server) {
-        if (!R.timer && !g_nextGate && !g_nextFogClear) {
+        if (!R.timer && !g_nextGate && !g_nextFogClear && !cleared::ready) {
             Log("none of the Shroud timer's code, the travel check and the building check was found in this server version; Deshrouded does nothing here until it is updated");
             return false;
         }
@@ -454,6 +531,11 @@ GREENEYE_MOD_START {
         g_nextFogTimer = reinterpret_cast<FogTimerFn>(host->redirectCall(R.fogTimerCall, reinterpret_cast<void*>(&FogTimerHook)));
         if (!g_nextFogTimer) Log("could not redirect the Shroud timer's drawing; it stays on the screen");
     }
+    if (R.hideWarning) {
+        g_nextFogWarning = reinterpret_cast<FogWarningFn>(host->redirectCall(R.fogWarningCall, reinterpret_cast<void*>(&FogWarningHook)));
+        if (!g_nextFogWarning) Log("could not redirect the Shroud text under the compass; it stays");
+    }
+    quiet::Init(host);
     fog::kept = static_cast<fog::Kept*>(host->keep("deshrouded.fog.2", sizeof(fog::Kept)));
     if (!menu::Init(host)) {
         Log("without the in-game UI pass there are no hotkeys and nothing to apply the settings from; Deshrouded is off until it is updated");

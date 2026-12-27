@@ -1,0 +1,10 @@
+New: Shroud Root Progress (off by default). Every Shroud Root you destroy clears its whole area of Shroud for good: no fog, no timer, and you can build there. The more roots you destroy, the more of Embervale is free of Shroud. All 79 roots count, the 23 in Elixir Wells too, and a place with several roots clears once all of them are destroyed. Suggested by Gauddi on Reddit.
+New: Count earlier roots (off by default), right under it. Roots the players in your world destroyed before count too, even in another world, so nobody has to destroy them again. Leave it off for a fresh start.
+New: Cleared Shroud stays gone (off by default). Only the patch right around a destroyed root stays clear, everything else is as in the game.
+With The Worst Map Mod 1.5.0, the World Map and minimap show your progress: cleared Shroud in green, Shroud whose root still stands in red, and every Shroud Root in the same colors.
+These three count where the world runs: for you when you play alone or host, and on a dedicated server with Deshrouded in its own deshrouded.ini.
+No Shroud at all is now silent too: no sizzle in deadly Shroud, no sounds on entering the Shroud, and no "In deadly Shroud" text. Suggested by tyberis11.
+Every setting in the Alt+F7 menu is explained in a window next to it, in all 15 languages.
+Opening the settings of several Greeneye mods at once no longer crashes the game. Only one settings window stays open at a time.
+Kiln: the new settings are there with pictures, and a setting changed in the launcher now reaches the game. Thanks to a report by JoteRuso.
+In the red tar inside the Shroud, the timer no longer jumps between ∞ and a time.

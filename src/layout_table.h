@@ -18,13 +18,40 @@ struct Layout {
     // ---- building in the Shroud: the cursor's one call of "is there no Shroud in this sample" (client and server) ----
     uint8_t* buildFogCall;
 
+    // ---- cleared Shroud stays gone (cleared.h): the set of cleared patches in FogVoxelMapping ----
+    void (*fogSet)(void* mapping, uint32_t id, uint8_t shroudOn);
+    uint8_t* fogDestroyed[2]; // the calls of it when a destroyed root's entity appears (the world's; in the game also the player's)
+    uint8_t *fogWorld, *fogClient, *fogCreated; // the calls of the mapping's update: each world frame, each player frame, once when made
+    uint8_t* saveCheck;       // (bytes) -> header or null: every save file read
+    // ---- whole areas (areas.h): the Shroud's table and voxels as the game loads them ----
+    void* (*resourceGet)(void* out, void* registry, uint32_t handle); // out: data, ?, {handle, generation}; held until released
+    void (*resourceRelease)(void* registry, uint32_t handle);
+    uint8_t* tilePoll[2];     // the voxel tile store's calls of "next finished read"
+    uint8_t* voxelsUpdate;    // (voxel world): each world, each frame
+    // ... and the drawn fog (area_draw.h; the game only): the calls of a model's loading step and of the fog's update
+    uint8_t *fogModelLoad, *fogModelUpdate;
+    // ... and the World Map's Shroud pictures (map_draw.h; the game only)
+    uint8_t *mapCopyCall, *mapImageCall;               // the calls of: copying finished reads, a map tile's Shroud picture
+    void (*mapDrop)(uint8_t* loader, uint8_t* entry);  // frees a loaded picture
+    uint64_t (*mapFrameDone)(void* graphics);          // the last frame the graphics card finished
+    uint64_t mapLoader, mapEntries, mapAlign;
+    uint8_t* saveStart;       // (out, writer, key, id, name, steam): every save file written
+
     // ---- whose world this is, and asking a server what it allows (server.h) ----
     uint8_t* serverCursor; // the server_cursor_no_prediction system: runs only where the world runs
+    // the same system's list of what it reads, in its state: every player's knowledge is one of them (cleared.h: earlier roots)
+    int knowledgeIndex, knowledgeCount;
+    bool (*playerHas)(void* registry, const void* knowledge, int player); // (registry, {id, type, bit}, 1..) -> known
     uint8_t* chatAppend;
     uint64_t sendChat, chatTextLength, chatAllowed, clientStore, clientHandle, uiClient;
 
     // ---- the HUD's Shroud timer: the first of the two calls of Hud_FogTimer (the second is the oxygen timer) ----
     uint8_t* fogTimerCall;
+    uint8_t* fogWarningCall; // the text under it ("In deadly Shroud"): the one call of its drawing
+
+    // ---- the sounds of the Shroud (quiet.h): the number of deadly Shroud in the local player's note, and the HUD's two calls ----
+    uint8_t* deadlyKind;
+    uint8_t *enterDeadlyCall, *enterNormalCall;
 
     // ---- the Shroud Root's cloud: an effect (VFX) whose loaded resource's draw distance is shrunk ----
     uint8_t* stage;                                      // the frame's staging call (hands over the renderer)
@@ -35,6 +62,7 @@ struct Layout {
     uint8_t* play;
     void** root;                       // G
     uint64_t rootOwner, ownerClient;   // G -> UI owner; *(owner) + ownerClient = the UI client
+    uint64_t uiContext, uiPass, uiDrawPass; // G -> UI context; its pass, and the pass that draws
     uint64_t uiScreen, textInput, rootBundle;
     int screenPlaying;                 // keen::HudScreenType InGame
     int screenMap;                     // keen::HudScreenType Map (F7 and the menu also work there)
@@ -56,8 +84,8 @@ struct Layout {
     uint32_t textFormat;
 
     // ---- features: true when every value they need was found ----
-    bool build, hosting, answer, ask, askAll, hideTimer;
-    bool timer, timerDeadly, travel, roots, infinity, hotkeys, typing, maptab, menu, native, words, frame, button;
+    bool build, keepCleared, areas, areaFog, areaMap, hosting, earlier, answer, ask, askAll, hideTimer, hideWarning, quietLoop, quietEnter;
+    bool timer, timerDeadly, travel, roots, infinity, hotkeys, typing, maptab, menu, frames, native, words, frame, button;
 };
 
 extern Layout R;
