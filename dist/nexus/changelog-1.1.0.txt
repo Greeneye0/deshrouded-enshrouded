@@ -8,3 +8,4 @@ Every setting in the Alt+F7 menu is explained in a window next to it, in all 15 
 Opening the settings of several Greeneye mods at once no longer crashes the game. Only one settings window stays open at a time.
 Kiln: the new settings are there with pictures, and a setting changed in the launcher now reaches the game. Thanks to a report by JoteRuso.
 In the red tar inside the Shroud, the timer no longer jumps between ∞ and a time.
+Shroud on the map starts at 50% on a new install (before: 0%, no Shroud on the map). Your own setting stays as it is.
